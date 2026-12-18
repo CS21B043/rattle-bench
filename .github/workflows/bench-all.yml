@@ -38,7 +38,7 @@ jobs:
           sudo mkdir -p /mnt/rattle-dist /mnt/rattle-out && sudo chown "$USER" /mnt/rattle-dist /mnt/rattle-out
           gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n rattle-compiler -D /mnt/rattle-dist
           cd /mnt/rattle-dist && sha256sum -c ./*.sha256 && tar --zstd -xf ./*.tar.zst
-          dir=$(find /mnt/rattle-dist -maxdepth 1 -type d -name 'rattle-*')
+          dir=$(find /mnt/rattle-dist -mindepth 1 -maxdepth 1 -type d -name 'rattle-*')
           (cd "$dir" && sha256sum -c SHA256SUMS)
           cat "$dir/BUILD-INFO.txt"
           echo "RATTLE_BIN=$dir/rattle" >> "$GITHUB_ENV"
@@ -70,9 +70,9 @@ jobs:
         if: always()
         run: |
           {
-            echo '```'; cat matmul/results/machine.txt; echo '```'
-            echo '# Matrix multiplication'; cat matmul/results/summary.md
-            echo '# Levenshtein distance'; cat levenshtein/results/summary.md
+            echo '```'; cat matmul/results/machine.txt || true; echo '```'
+            echo '# Matrix multiplication'; cat matmul/results/summary.md || true
+            echo '# Levenshtein distance'; cat levenshtein/results/summary.md || true
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
