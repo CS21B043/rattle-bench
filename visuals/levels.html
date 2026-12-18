@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Matrix multiplication: what each level of effort buys</title>
+<style>
+  .viz-root {
+    color-scheme: dark;
+    --surface-1: #191919;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: #2c2c2c;
+    --axis: #4a4a4a;
+  }
+  html, body { margin: 0; background: var(--surface-1); }
+  body { font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  svg { display: block; }
+  text { font-family: inherit; }
+</style>
+</head>
+<body class="viz-root">
+<svg id="chart" width="1080" height="1350" viewBox="0 0 1080 1350" role="img"
+     aria-label="Line chart: matrix multiplication speed per language at four levels of optimization"></svg>
+<script src="levels-data.js"></script>
+<script>
+// Every number drawn here comes from levels-data.js, which build_levels_data.py makes from a run.
+const D = window.LEVELS_DATA;
+const color = { C: "#338ced", Rust: "#e76624", Java: "#00a888", Python: "#d28e05", Rattle: "#e24d8b", NumPy: "#0aac23" };
+const ink = { primary: "#efefef", secondary: "#9c9c9c", grid: "#2c2c2c", axis: "#4a4a4a", surface: "#191919" };
+const svg = document.getElementById("chart");
+const NS = "http://www.w3.org/2000/svg";
+
+function el(name, attrs, parent) {
+  const e = document.createElementNS(NS, name);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  (parent || svg).appendChild(e);
+  return e;
+}
+function text(s, x, y, size, weight, fill, anchor) {
+  const t = el("text", { x, y, "font-size": size, "font-weight": weight, fill, "text-anchor": anchor || "start" });
+  t.textContent = s;
+  return t;
+}
+const times = x => (x >= 10 ? Math.round(x).toLocaleString("en-US") : x.toFixed(1)) + "×";
+const rateText = r => (r >= 10 ? r.toFixed(0) : r >= 1 ? r.toFixed(1) : r >= 0.1 ? r.toFixed(2) : r.toFixed(3));
+
+// Plot frame: x = the four levels, y = rate on a log scale.
+const X0 = 150, X1 = 760, Y0 = 330, Y1 = 990;
+const rates = D.languages.flatMap(l => l.levels.filter(Boolean).map(v => v.rate));
+const lo = Math.pow(10, Math.floor(Math.log10(Math.min(...rates)))), hi = Math.pow(10, Math.ceil(Math.log10(Math.max(...rates))));
+const y = r => Y1 - (Math.log10(r) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo)) * (Y1 - Y0);
+const x = i => X0 + i * (X1 - X0) / 3;
+
+text("Matrix multiplication:", 80, 104, 52, 800, ink.primary);
+text("what each level of effort buys", 80, 166, 52, 800, ink.primary);
+text(`${D.n}×${D.n} int32 matrices · ${D.cpu.replace(/ \d+-Core Processor$/, "")}, ${D.cores} vCPUs · same answer in every language`,
+     80, 214, 22, 400, ink.secondary);
+text("Billions of multiply-adds per second (log scale)", 80, 288, 22, 600, ink.secondary);
+
+for (let r = lo; r <= hi * 1.0001; r *= 10) {
+  el("line", { x1: X0 - 10, x2: X1 + 10, y1: y(r), y2: y(r), stroke: ink.grid, "stroke-width": 1 });
+  text(r >= 1 ? r.toFixed(0) : String(+r.toPrecision(1)), X0 - 22, y(r) + 7, 20, 400, ink.secondary, "end");
+}
+const levelNames = [["Naive", "1 core"], ["Reordered", "1 core"], ["Optimized", "1 core"], ["Optimized", `all ${D.cores} vCPUs`]];
+levelNames.forEach(([a, b], i) => {
+  el("line", { x1: x(i), x2: x(i), y1: Y0 - 10, y2: Y1 + 10, stroke: ink.grid, "stroke-width": 1 });
+  text(`${i + 1}  ${a}`, x(i), Y1 + 46, 22, 700, ink.primary, "middle");
+  text(b, x(i), Y1 + 74, 20, 400, ink.secondary, "middle");
+});
+
+// Lines: 2.5px, round joins; markers r 6 with a 2px surface ring.
+const ends = [];
+D.languages.filter(l => !l.pending).forEach(l => {
+  const pts = l.levels.map((v, i) => (v ? [x(i), y(v.rate), v] : null)).filter(Boolean);
+  el("polyline", { points: pts.map(p => p.slice(0, 2).join(",")).join(" "), fill: "none", stroke: color[l.language],
+                   "stroke-width": 2.5, "stroke-linejoin": "round", "stroke-linecap": "round" });
+  pts.forEach(([px, py]) => {
+    el("circle", { cx: px, cy: py, r: 8, fill: ink.surface });
+    el("circle", { cx: px, cy: py, r: 6, fill: color[l.language] });
+  });
+  const first = l.levels.find(Boolean), last = l.levels[3] || pts[pts.length - 1][2];
+  ends.push({ language: l.language, y: y(last.rate), rate: last.rate, gain: last.rate / first.rate });
+});
+
+// End labels, pushed apart so that none overlap (at least 46px between baselines).
+ends.sort((a, b) => a.y - b.y);
+const GAP = 54;
+for (let i = 1; i < ends.length; i++) ends[i].ly = Math.max(ends[i].y, (ends[i - 1].ly ?? ends[i - 1].y) + GAP);
+ends[0].ly = ends[0].y;
+for (let i = ends.length - 2; i >= 0; i--) if (ends[i + 1].ly - ends[i].ly < GAP) ends[i].ly = ends[i + 1].ly - GAP;
+ends.forEach(e => {
+  const lx = X1 + 34;
+  if (Math.abs(e.ly - e.y) > 2)
+    el("line", { x1: X1 + 10, y1: e.y, x2: lx - 6, y2: e.ly - 7, stroke: color[e.language], "stroke-width": 1.5 });
+  const name = text(e.language, lx, e.ly, 24, 700, ink.primary);
+  text(rateText(e.rate), lx + name.getComputedTextLength() + 10, e.ly, 24, 400, ink.primary);
+  text(`${times(e.gain)} its naive`, lx, e.ly + 22, 17, 400, ink.secondary);
+});
+
+// Findings, each computed from the data.
+const lang = name => D.languages.find(l => l.language === name && !l.pending);
+const notes = [];
+const c = lang("C"), rust = lang("Rust");
+if (c && rust) {
+  const diffs = [0, 1, 2, 3].filter(i => c.levels[i] && rust.levels[i]).map(i => {
+    const a = c.levels[i].ms, b = rust.levels[i].ms;
+    return Math.abs(a - b) / Math.min(a, b);
+  });
+  const opt = Math.max(diffs[2], diffs[3]);
+  notes.push(`Optimized, C and Rust are within ${Math.max(1, Math.round(opt * 100))}% of each other.`);
+}
+if (D.bounds && D.bounds.length) {
+  const most = D.bounds[D.bounds.length - 1], least = D.bounds[0];
+  notes.push(`Rust's bounds checks made its reordered loop ${most.factor.toFixed(1)}× slower with CPU-specific flags` +
+             ` (they block SIMD), ${least.factor.toFixed(1)}× in a default build. Proving indices safe ahead of time is what Rattle offers.`);
+}
+let ny = 1150;
+notes.forEach(s => {
+  // Wrap to the width of the chart.
+  const words = s.split(" ");
+  let line = "";
+  const t = [];
+  for (const w of words) { const next = line ? line + " " + w : w; if (next.length > 70) { t.push(line); line = w; } else line = next; }
+  t.push(line);
+  el("circle", { cx: 88, cy: ny - 8, r: 5, fill: ink.secondary });
+  t.forEach((ln, k) => text(ln, 106, ny + k * 32, 23, 400, ink.primary));
+  ny += t.length * 32 + 14;
+});
+
+el("circle", { cx: 88, cy: 1303 - 7, r: 6, fill: color.Rattle });
+text("Rattle joins when its compiler builds", 104, 1303, 20, 400, ink.secondary);
+text("NumPy level 1 is A @ B on int32; it has no level 2", 80, 1100, 18, 400, ink.secondary);
+text("github.com/CS21B043/rattle-bench", 1000, 1303, 20, 600, ink.secondary, "end");
+</script>
+</body>
+</html>
