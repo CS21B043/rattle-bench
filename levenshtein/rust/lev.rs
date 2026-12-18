@@ -168,7 +168,12 @@ fn main() {
         _ => optimized(&strs, threads),
     };
 
-    let mut checksum = run(); // warm-up
+    // Warm-up: repeat for at least one second, so caches, clocks and any JIT are settled.
+    let warm = Instant::now();
+    let mut checksum = run();
+    while warm.elapsed().as_secs_f64() < 1.0 {
+        checksum = run();
+    }
     let mut times = Vec::with_capacity(reps);
     for _ in 0..reps {
         let start = Instant::now();

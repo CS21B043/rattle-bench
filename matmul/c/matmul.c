@@ -195,7 +195,8 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i < n * n; i++) a[i] = next_value();
     for (size_t i = 0; i < n * n; i++) b[i] = next_value();
 
-    kernel(a, b, c, n);  // warm-up
+    // Warm-up: repeat for at least one second, so caches, clocks and any JIT are settled.
+    for (double warm = now_ms();;) { kernel(a, b, c, n); if (now_ms() - warm >= 1000) break; }
     for (int r = 0; r < reps; r++) {
         double start = now_ms();
         kernel(a, b, c, n);

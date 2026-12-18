@@ -122,7 +122,11 @@ def main():
     else:
         sys.exit(f"unknown variant {variant}")
 
-    kernel()  # warm-up
+    # Warm-up: repeat for at least one second, so caches and clocks are settled.
+    warm = time.perf_counter()
+    kernel()
+    while time.perf_counter() - warm < 1.0:
+        kernel()
     times = []
     for _ in range(reps):
         start = time.perf_counter()

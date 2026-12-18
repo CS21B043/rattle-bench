@@ -133,7 +133,9 @@ public class Lev {
         for (int i = 0; i < count; i++)
             for (int j = i + 1; j < count; j++) cells += (long) strs[i].length * strs[j].length;
 
-        long checksum = run(variant); // warm-up, which also lets the JIT compile
+        // Warm-up: repeat for at least one second, so that the JIT has compiled the kernel.
+        long warm = System.nanoTime(), checksum;
+        do checksum = run(variant); while (System.nanoTime() - warm < 1_000_000_000L);
         double[] times = new double[reps];
         for (int r = 0; r < reps; r++) {
             long start = System.nanoTime();

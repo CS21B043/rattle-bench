@@ -179,7 +179,9 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i < count; i++)
         for (size_t j = i + 1; j < count; j++) cells += (uint64_t)lens[i] * lens[j];
 
-    uint64_t checksum = run(variant);  // warm-up
+    // Warm-up: repeat for at least one second, so caches, clocks and any JIT are settled.
+    uint64_t checksum = 0;
+    for (double warm = now_ms();;) { checksum = run(variant); if (now_ms() - warm >= 1000) break; }
     for (int r = 0; r < reps; r++) {
         double start = now_ms();
         checksum = run(variant);

@@ -299,7 +299,12 @@ fn main() {
         _ => optimized(&a, &b, c, n, &mut packed, threads),
     };
 
-    run(&mut c); // warm-up
+    // Warm-up: repeat for at least one second, so caches, clocks and any JIT are settled.
+    let warm = Instant::now();
+    run(&mut c);
+    while warm.elapsed().as_secs_f64() < 1.0 {
+        run(&mut c);
+    }
     let mut times = Vec::with_capacity(reps);
     for _ in 0..reps {
         let start = Instant::now();

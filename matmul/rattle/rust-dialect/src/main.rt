@@ -69,7 +69,12 @@ fn main() {
         c.push(0);
     }
 
-    run(variant, &a, &b, &mut c, n); // warm-up
+    // Warm-up: repeat for at least one second, so caches and clocks are settled.
+    let warm = Instant::now();
+    run(variant, &a, &b, &mut c, n);
+    while warm.elapsed().as_secs_f64() < 1.0 {
+        run(variant, &a, &b, &mut c, n);
+    }
     let mut times: Vec<f64> = Vec::new();
     for _ in 0..reps {
         let start = Instant::now();

@@ -42,5 +42,6 @@ preparation (such as building each string's bit masks) inside the timed run.
 
 ## Timing
 
-One untimed warm-up run, then `REPS` timed runs of the whole set of pairs, on the language's
+An untimed warm-up that repeats the work for at least one second (so a JIT such as Java's has
+compiled the kernel), then `REPS` timed runs of the whole set of pairs, on the language's
 monotonic wall clock. `min_ms` and `median_ms` are over the timed runs.

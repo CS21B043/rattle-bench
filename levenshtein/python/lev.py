@@ -125,7 +125,11 @@ def main():
         def run():
             return sum(dist(strs[i], strs[j]) for i in range(count) for j in range(i + 1, count))
 
-    checksum = run()  # warm-up
+    # Warm-up: repeat for at least one second, so caches and clocks are settled.
+    warm = time.perf_counter()
+    checksum = run()
+    while time.perf_counter() - warm < 1.0:
+        checksum = run()
     times = []
     for _ in range(reps):
         start = time.perf_counter()

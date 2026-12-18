@@ -145,7 +145,9 @@ public class MatMul {
         for (int i = 0; i < n * n; i++) a[i] = nextValue();
         for (int i = 0; i < n * n; i++) b[i] = nextValue();
 
-        run(variant, a, b, c, n); // warm-up, which also lets the JIT compile the kernel
+        // Warm-up: repeat for at least one second, so that the JIT has compiled the kernel.
+        long warm = System.nanoTime();
+        do run(variant, a, b, c, n); while (System.nanoTime() - warm < 1_000_000_000L);
         double[] times = new double[reps];
         for (int r = 0; r < reps; r++) {
             long start = System.nanoTime();

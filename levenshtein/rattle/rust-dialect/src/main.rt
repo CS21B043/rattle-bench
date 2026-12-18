@@ -171,7 +171,12 @@ fn main() {
         }
     }
 
-    let mut checksum = run(variant, &strs); // warm-up
+    // Warm-up: repeat for at least one second, so caches and clocks are settled.
+    let warm = Instant::now();
+    let mut checksum = run(variant, &strs);
+    while warm.elapsed().as_secs_f64() < 1.0 {
+        checksum = run(variant, &strs);
+    }
     let mut times: Vec<f64> = Vec::new();
     for _ in 0..reps {
         let start = Instant::now();
