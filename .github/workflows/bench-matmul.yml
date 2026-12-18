@@ -1,0 +1,37 @@
+# Runs the matrix multiplication benchmark for every language on one GitHub-hosted runner, so
+# that every language is measured on the same machine. Shared runners are noisy: each
+# configuration runs in several processes, and the summary reports the median of their best runs.
+name: Benchmark matmul
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["matmul/**", ".github/workflows/bench-matmul.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchains
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang >/dev/null
+          python3 -m pip install --quiet --break-system-packages numpy
+      - name: Run
+        env:
+          OUT: results
+        run: matmul/run.sh
+      - name: Summary
+        if: always()
+        run: |
+          { echo '```'; cat matmul/results/machine.txt; echo '```'; cat matmul/results/summary.md; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: matmul-results
+          path: matmul/results
