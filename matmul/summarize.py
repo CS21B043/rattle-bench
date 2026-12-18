@@ -1,9 +1,10 @@
-"""Turns RESULT lines into a Markdown table, and checks that every checksum for an N agrees.
+"""Turns RESULT lines into Markdown tables, and checks that every checksum for an N agrees.
 
     python3 summarize.py results/raw.txt
 
-For each language, variant and N, the table reports the median over processes of each
-process's fastest run, and the rate in billions of multiply-adds per second (N^3 per run).
+A configuration's time is the median over its processes of each process's fastest run. The rate
+is in billions of multiply-adds per second (N^3 per run). The summary starts with the fastest
+configuration of each language on one thread and on every core, then lists every configuration.
 """
 
 import statistics
@@ -20,6 +21,13 @@ def parse(path):
     return rows
 
 
+def language(label):
+    """c-gcc-native -> C, rust-native -> Rust, rattle-rust-dialect -> Rattle, and so on."""
+    names = {"c": "C", "rust": "Rust", "java": "Java", "python": "Python", "numpy": "NumPy", "rattle": "Rattle"}
+    head = label.split("-")[0]
+    return names.get(head, head)
+
+
 def main():
     rows = parse(sys.argv[1])
     if not rows:
@@ -30,28 +38,50 @@ def main():
     for r in rows:
         n = int(r["n"])
         checksums[n].add(int(r["checksum"]))
-        groups[(n, r["lang"], r["variant"])].append(float(r["min_ms"]))
+        groups[(n, r["lang"], r["variant"], int(r.get("threads", 1)))].append(float(r["min_ms"]))
 
     bad = {n: sums for n, sums in checksums.items() if len(sums) != 1}
     for n, sums in sorted(bad.items()):
         print(f"**Checksum mismatch for N={n}: {sorted(sums)}**\n")
 
-    for n in sorted({key[0] for key in groups}):
-        entries = [(lang, variant, statistics.median(times), len(times))
-                   for (m, lang, variant), times in groups.items() if m == n]
-        entries.sort(key=lambda e: e[2])
-        langs = {e[0] for e in entries}
-        base_lang = "c-gcc" if "c-gcc" in langs else "c-clang"
-        baseline = {variant: ms for lang, variant, ms, _ in entries if lang == base_lang}
+    entries = [
+        {"n": n, "lang": lang, "variant": variant, "threads": threads,
+         "ms": statistics.median(times), "procs": len(times)}
+        for (n, lang, variant, threads), times in groups.items()
+    ]
+    sizes = sorted({e["n"] for e in entries})
+
+    print("## Best of each language\n")
+    for n in sizes:
+        for title, pick in (("one thread", lambda e: e["threads"] == 1), ("every core", lambda e: e["threads"] > 1)):
+            best = {}
+            for e in entries:
+                if e["n"] == n and pick(e):
+                    key = language(e["lang"])
+                    if key not in best or e["ms"] < best[key]["ms"]:
+                        best[key] = e
+            if not best:
+                continue
+            ranked = sorted(best.values(), key=lambda e: e["ms"])
+            fastest = ranked[0]["ms"]
+            print(f"### N = {n}, {title}\n")
+            print("| # | Language | Configuration | Threads | Time (ms) | GMAC/s | vs fastest |")
+            print("|--:|---|---|--:|--:|--:|--:|")
+            for i, e in enumerate(ranked, 1):
+                print(f"| {i} | {language(e['lang'])} | {e['lang']} {e['variant']} | {e['threads']} | "
+                      f"{e['ms']:,.2f} | {n ** 3 / (e['ms'] * 1e6):.2f} | {e['ms'] / fastest:.2f}× |")
+            print()
+
+    print("## Every configuration\n")
+    for n in sizes:
+        here = sorted((e for e in entries if e["n"] == n), key=lambda e: e["ms"])
         status = "agrees" if n not in bad else "MISMATCH"
         print(f"### N = {n} (checksum {status}: {min(checksums[n])})\n")
-        print(f"| Language | Variant | Time (ms) | GMAC/s | vs {base_lang} -O3 | Processes |")
+        print("| Language | Variant | Threads | Time (ms) | GMAC/s | Processes |")
         print("|---|---|--:|--:|--:|--:|")
-        for lang, variant, ms, procs in entries:
-            rate = n ** 3 / (ms * 1e6)
-            base_variant = variant.replace("-unchecked", "")
-            ratio = f"{ms / baseline[base_variant]:.2f}×" if base_variant in baseline else "–"
-            print(f"| {lang} | {variant} | {ms:,.2f} | {rate:.2f} | {ratio} | {procs} |")
+        for e in here:
+            print(f"| {e['lang']} | {e['variant']} | {e['threads']} | {e['ms']:,.2f} | "
+                  f"{n ** 3 / (e['ms'] * 1e6):.2f} | {e['procs']} |")
         print()
     if bad:
         sys.exit(1)

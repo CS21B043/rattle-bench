@@ -92,7 +92,7 @@ fn main() {
     }
     let median = if reps % 2 == 1 { times[reps / 2] } else { (times[reps / 2 - 1] + times[reps / 2]) / 2.0 };
     println!(
-        "RESULT lang=rattle-rust-dialect variant={} n={} reps={} min_ms={:.3} median_ms={:.3} checksum={}",
+        "RESULT lang=rattle-rust-dialect variant={} n={} reps={} threads=1 min_ms={:.3} median_ms={:.3} checksum={}",
         variant, n, reps, times[0], median, checksum
     );
 }
