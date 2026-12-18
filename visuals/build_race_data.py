@@ -38,6 +38,14 @@ def with_after(lanes, language, extra):
     return out if extra in out else out + [extra]
 
 
+def cpu_name(raw):
+    """'INTEL(R) XEON(R) PLATINUM 8573C' -> 'Intel Xeon Platinum 8573C'; 'AMD EPYC 9V74 80-Core Processor' -> 'AMD EPYC 9V74'."""
+    import re
+    name = re.sub(r"\((R|TM)\)|\bCPU\b|\d+-Core Processor|Processor", "", raw)
+    words = [w.capitalize() if w.isupper() and w.isalpha() and w not in ("AMD", "EPYC", "CPU") else w for w in name.split()]
+    return " ".join(words)
+
+
 def main():
     folder = sys.argv[1]
     rows = parse(os.path.join(folder, "raw.txt"))
@@ -52,11 +60,12 @@ def main():
     present = [lang for lang in ORDER if any(e["language"] == lang for e in entries)]
     langs = [lang for lang in ORDER if lang in present or lang == "Rattle"]
     cores = max(e["threads"] for e in entries)
+    unit = "cores" if machine.get("cpu", "").startswith("Apple") else "vCPUs"  # cloud runners share cores
 
     textbook = [lane(best(entries, n, lang, "tworow", False), lang, "two-row DP · 1 core") for lang in langs]
     smart_python = lane(best(entries, n, "Python", "optimized", True), "Python",
-                        f"bit-parallel · {cores} cores")
-    all_out = [lane(best(entries, n, lang, "optimized", True), lang, f"bit-parallel · {cores} cores")
+                        f"bit-parallel · {cores} {unit}")
+    all_out = [lane(best(entries, n, lang, "optimized", True), lang, f"bit-parallel · {cores} {unit}")
                for lang in langs]
 
     count = n
@@ -64,14 +73,14 @@ def main():
         "n": n,
         "pairs": count * (count - 1) // 2,
         "checksum": min(checksums[n]),
-        "cpu": machine.get("cpu", "unknown CPU"),
+        "cpu": cpu_name(machine.get("cpu", "unknown CPU")),
         "cores": cores,
         "acts": [
             {"title": "The classic race", "subtitle": "Textbook algorithm (two-row dynamic programming), one core",
              "lanes": textbook},
             {"title": "Now give Python a better algorithm", "subtitle": "Same lanes, same speed scale",
              "lanes": with_after(textbook, "Python", dict(smart_python, highlight=True))},
-            {"title": "Everyone goes all out", "subtitle": f"Bit-parallel algorithm (Myers), all {cores} cores",
+            {"title": "Everyone goes all out", "subtitle": f"Bit-parallel algorithm (Myers), all {cores} {unit}",
              "lanes": all_out},
         ],
     }

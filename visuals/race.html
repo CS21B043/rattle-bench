@@ -56,7 +56,8 @@ function captions() {
   if (smart) {
     out.push(smart.ms < f1.ms
       ? `Python with a better algorithm: ${times(f1.ms / smart.ms)} faster than textbook ${f1.language}.`
-      : `Python with a better algorithm: ${times(py1.ms / smart.ms)} faster than textbook Python.`);
+      : `Python with a better algorithm: ${times(py1.ms / smart.ms)} faster than textbook Python` +
+        (smart.ms / f1.ms < 2 ? `, and only ${times(smart.ms / f1.ms)} behind textbook ${f1.language}.` : "."));
   } else out.push("");
   const f3 = fastest(a3.lanes);
   const rest = a3.lanes.filter(l => !l.pending && l !== f3).sort((x, y) => x.ms - y.ms);

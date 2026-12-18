@@ -1,0 +1,45 @@
+# Runs every benchmark in one job, so that all of them are measured on the same machine.
+# GitHub-hosted runners differ from job to job (AMD EPYC or Intel Xeon), so results that are
+# compared with each other, or drawn in one picture, should come from one run of this workflow.
+name: Benchmark all
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchains
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang openjdk-21-jdk-headless >/dev/null
+          echo "/usr/lib/jvm/java-21-openjdk-amd64/bin" >> "$GITHUB_PATH"
+          python3 -m pip install --quiet --break-system-packages numpy
+      - name: Matrix multiplication
+        env:
+          OUT: results
+        run: matmul/run.sh
+      - name: Levenshtein distance
+        env:
+          OUT: results
+        run: levenshtein/run.sh
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo '```'; cat matmul/results/machine.txt; echo '```'
+            echo '# Matrix multiplication'; cat matmul/results/summary.md
+            echo '# Levenshtein distance'; cat levenshtein/results/summary.md
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: all-results
+          path: |
+            matmul/results
+            levenshtein/results

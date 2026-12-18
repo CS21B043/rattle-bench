@@ -26,6 +26,14 @@ def best(entries, n, language, variants, multi):
     return {"label": e["lang"], "variant": e["variant"], "threads": e["threads"], "ms": e["ms"], "rate": e["rate"]}
 
 
+def cpu_name(raw):
+    """'INTEL(R) XEON(R) PLATINUM 8573C' -> 'Intel Xeon Platinum 8573C'; 'AMD EPYC 9V74 80-Core Processor' -> 'AMD EPYC 9V74'."""
+    import re
+    name = re.sub(r"\((R|TM)\)|\bCPU\b|\d+-Core Processor|Processor", "", raw)
+    words = [w.capitalize() if w.isupper() and w.isalpha() and w not in ("AMD", "EPYC", "CPU") else w for w in name.split()]
+    return " ".join(words)
+
+
 def main():
     folder = sys.argv[1]
     entries, checksums = entries_of(parse(os.path.join(folder, "raw.txt")))
@@ -61,7 +69,7 @@ def main():
                 costs.append({"label": label, "checked_ms": r, "unchecked_ms": u, "factor": r / u})
         bounds = sorted(costs, key=lambda x: x["factor"]) or None
 
-    data = {"n": n, "checksum": min(checksums[n]), "cpu": machine.get("cpu", "unknown CPU"),
+    data = {"n": n, "checksum": min(checksums[n]), "cpu": cpu_name(machine.get("cpu", "unknown CPU")),
             "cores": max(e["threads"] for e in entries), "languages": languages, "bounds": bounds}
     print("window.LEVELS_DATA = " + json.dumps(data, indent=1) + ";")
 
