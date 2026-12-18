@@ -5,14 +5,20 @@ name: Benchmark all
 
 on:
   workflow_dispatch:
+    inputs:
+      rattle_build_run:
+        description: "Run of 'Build Rattle' whose compiler to use (empty: the latest that succeeded; 'none': skip Rattle)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
+  actions: read  # to download the compiler from a run of 'Build Rattle'
 
 jobs:
   bench:
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
       - name: Toolchains
@@ -20,6 +26,38 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq clang openjdk-21-jdk-headless >/dev/null
           echo "/usr/lib/jvm/java-21-openjdk-amd64/bin" >> "$GITHUB_PATH"
           python3 -m pip install --quiet --break-system-packages numpy
+      - name: Rattle compiler
+        if: inputs.rattle_build_run != 'none'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.rattle_build_run }}
+        run: |
+          if [ -z "$RUN" ]; then
+            RUN=$(gh run list -R "$GITHUB_REPOSITORY" --workflow build-rattle.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          fi
+          sudo mkdir -p /mnt/rattle-dist /mnt/rattle-out && sudo chown "$USER" /mnt/rattle-dist /mnt/rattle-out
+          gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n rattle-compiler -D /mnt/rattle-dist
+          cd /mnt/rattle-dist && sha256sum -c ./*.sha256 && tar --zstd -xf ./*.tar.zst
+          dir=$(find /mnt/rattle-dist -maxdepth 1 -type d -name 'rattle-*')
+          (cd "$dir" && sha256sum -c SHA256SUMS)
+          cat "$dir/BUILD-INFO.txt"
+          echo "RATTLE_BIN=$dir/rattle" >> "$GITHUB_ENV"
+          commit=$(sed -n 's/^rattle commit: *//p' "$dir/BUILD-INFO.txt")
+          echo "RATTLE_COMMIT=$commit" >> "$GITHUB_ENV"
+          echo "RATTLE_VERSION=rattle ${commit:0:9} (proved, -O3; compiler from run $RUN)" >> "$GITHUB_ENV"
+      - name: Prove and build the Rattle ports
+        if: inputs.rattle_build_run != 'none'
+        run: |
+          sudo fallocate -l 16G /mnt/swapfile && sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile >/dev/null && sudo swapon /mnt/swapfile
+          sudo mkdir -p /mnt/rattle-src && sudo chown "$USER" /mnt/rattle-src
+          git -C /mnt/rattle-src init -q
+          git -C /mnt/rattle-src fetch -q --depth 1 https://github.com/anthropics/rattle "$RATTLE_COMMIT"
+          git -C /mnt/rattle-src checkout -q FETCH_HEAD
+          bazel --version
+          RATTLE_SRC=/mnt/rattle-src scripts/build-rattle-ports.sh /mnt/rattle-out
+          echo "RATTLE_MATMUL=/mnt/rattle-out/rattle-matmul" >> "$GITHUB_ENV"
+          echo "RATTLE_LEV=/mnt/rattle-out/rattle-levenshtein" >> "$GITHUB_ENV"
       - name: Matrix multiplication
         env:
           OUT: results
