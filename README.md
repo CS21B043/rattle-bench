@@ -20,7 +20,9 @@ On x86-64 Linux with AVX2 and 32 GiB of memory:
 scripts/build-rattle.sh
 ```
 
-The script pins the upstream commit, runs upstream's `bootstrap.sh` (whose last two stages must match byte for byte), and writes the compiler, upstream's `LICENSE` and `NOTICE`, a `BUILD-INFO.txt` and checksums to `dist/`.
+Without such a machine, fork this repository and run the **Build Rattle** workflow from the Actions tab. It splits the bootstrap over up to six chained runs on free GitHub-hosted runners (4 cores, 16 GiB, 6 hours each), and each run goes on from the last.
+
+The script pins the upstream commit, runs the stages of upstream's `bootstrap.sh` with upstream's own steps (the last two stages must match byte for byte), and writes the compiler, upstream's `LICENSE` and `NOTICE`, a `BUILD-INFO.txt` and checksums to `dist/`.
 
 ## License
 

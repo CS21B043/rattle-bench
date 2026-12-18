@@ -4,6 +4,8 @@
 #
 #   scripts/build-rattle.sh            # clone, bootstrap, package into dist/
 #
+# Running it again with the same SRC goes on from the last finished stage (see bootstrap-resumable.sh).
+#
 # Upstream's requirements: x86-64 Linux with AVX2, 32 GiB of memory, rustup, gcc, Bash 4.4+,
 # GNU coreutils 8.31+. The bootstrap takes four to six hours on 12 cores.
 
@@ -43,10 +45,20 @@ git -C "$SRC" checkout -q --detach FETCH_HEAD
 (cd "$SRC/antt" && rustup target add x86_64-unknown-linux-musl)
 
 say "Bootstrapping (this is the long part)"
+here=$(cd "$(dirname "$0")" && pwd)
+minutes_file=$SRC/rattle/build/.minutes
 start=$(date +%s)
-(cd "$SRC/rattle" && ./bootstrap.sh)
-end=$(date +%s)
-say "Bootstrap finished in $(( (end - start) / 60 )) minutes"
+status=0
+# TIME_LIMIT (for example 320m) stops the bootstrap in time for a CI job to save its progress.
+if [ -n "${TIME_LIMIT:-}" ]; then
+  timeout --kill-after=2m "$TIME_LIMIT" "$here/bootstrap-resumable.sh" "$SRC/rattle" || status=$?
+else
+  "$here/bootstrap-resumable.sh" "$SRC/rattle" || status=$?
+fi
+mkdir -p "$SRC/rattle/build"
+echo $(( $(cat "$minutes_file" 2>/dev/null || echo 0) + ($(date +%s) - start) / 60 )) > "$minutes_file"
+[ "$status" = 0 ] || { say "Bootstrap stopped (status $status) after $(cat "$minutes_file") minutes in all; run again to go on"; exit "$status"; }
+say "Bootstrap finished after $(cat "$minutes_file") minutes in all"
 
 say "Packaging"
 short=${RATTLE_COMMIT:0:9}
@@ -57,7 +69,7 @@ cp "$SRC/LICENSE" "$SRC/NOTICE" "$OUT/$name/"
 {
   echo "rattle commit:   $RATTLE_COMMIT"
   echo "built:           $(stamp)"
-  echo "bootstrap time:  $(( (end - start) / 60 )) minutes"
+  echo "bootstrap time:  $(cat "$minutes_file") minutes${RUNS:+, over $RUNS runs}"
   echo "cpu:             $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | xargs)"
   echo "cores:           $(nproc)"
   echo "memory:          ${mem_gib} GiB"

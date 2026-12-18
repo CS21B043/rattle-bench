@@ -1,0 +1,96 @@
+# One run of the Rattle bootstrap on a standard GitHub-hosted runner. It picks up the previous
+# run's progress, works for up to about 5 hours and 15 minutes, and saves its progress for the next.
+name: Bootstrap run
+
+on:
+  workflow_call:
+    inputs:
+      run:
+        type: string
+        required: true
+      previous:
+        type: string
+        default: ""
+    outputs:
+      done:
+        value: ${{ jobs.bootstrap.outputs.done }}
+
+permissions:
+  contents: read
+
+jobs:
+  bootstrap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    outputs:
+      done: ${{ steps.boot.outputs.done }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Machine, disk and swap
+        run: |
+          nproc; free -g; grep -m1 'model name' /proc/cpuinfo; grep -ow -m1 avx2 /proc/cpuinfo | head -1
+          df -h / /mnt
+          sudo mkdir -p /mnt/work && sudo chown "$USER" /mnt/work
+          sudo swapoff -a || true
+          sudo fallocate -l 24G /mnt/swapfile && sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile >/dev/null && sudo swapon /mnt/swapfile
+          free -g
+
+      - name: Download progress from run ${{ inputs.previous }}
+        if: inputs.previous != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: progress-${{ inputs.previous }}
+          path: /mnt/work
+
+      - name: Unpack progress
+        if: inputs.previous != ''
+        run: |
+          mkdir -p /mnt/work/src/rattle
+          tar -C /mnt/work/src/rattle -I zstd -xf /mnt/work/progress.tar.zst
+          rm /mnt/work/progress.tar.zst
+          ls -a /mnt/work/src/rattle/build | grep '^\.stage' || echo "no stage finished yet"
+
+      - name: Bootstrap
+        id: boot
+        env:
+          SRC: /mnt/work/src
+          OUT: /mnt/work/dist
+          TIME_LIMIT: 315m
+          RUNS: ${{ inputs.run }}
+        run: |
+          set +e
+          scripts/build-rattle.sh
+          status=$?
+          set -e
+          if [ "$status" = 0 ]; then
+            echo done=true >> "$GITHUB_OUTPUT"
+          elif [ "$status" = 124 ] || [ "$status" = 137 ]; then
+            echo done=false >> "$GITHUB_OUTPUT"
+          else
+            exit "$status"
+          fi
+
+      - name: Pack progress
+        if: always() && steps.boot.outputs.done != 'true'
+        run: |
+          tar -C /mnt/work/src/rattle -I 'zstd -3 -T0' -cf /mnt/work/progress.tar.zst build
+          ls -lh /mnt/work/progress.tar.zst
+
+      - name: Save progress
+        if: always() && steps.boot.outputs.done != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: progress-${{ inputs.run }}
+          path: /mnt/work/progress.tar.zst
+          compression-level: 0
+          retention-days: 5
+
+      - name: Save the compiler
+        if: steps.boot.outputs.done == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rattle-compiler
+          path: /mnt/work/dist/*.tar.zst*
+          compression-level: 0

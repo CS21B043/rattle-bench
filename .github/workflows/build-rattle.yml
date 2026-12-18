@@ -1,0 +1,55 @@
+# Builds the Rattle compiler from source on free GitHub-hosted runners. A runner has 4 cores and
+# 16 GiB, and a job may last 6 hours, while upstream's bootstrap takes 4 to 6 hours on 12 cores
+# with 32 GiB. So the build is split over up to six chained runs, each going on from the last.
+name: Build Rattle
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-rattle
+  cancel-in-progress: false
+
+jobs:
+  run1:
+    uses: ./.github/workflows/bootstrap-run.yml
+    with:
+      run: "1"
+  run2:
+    needs: run1
+    if: needs.run1.outputs.done == 'false'
+    uses: ./.github/workflows/bootstrap-run.yml
+    with:
+      run: "2"
+      previous: "1"
+  run3:
+    needs: run2
+    if: needs.run2.outputs.done == 'false'
+    uses: ./.github/workflows/bootstrap-run.yml
+    with:
+      run: "3"
+      previous: "2"
+  run4:
+    needs: run3
+    if: needs.run3.outputs.done == 'false'
+    uses: ./.github/workflows/bootstrap-run.yml
+    with:
+      run: "4"
+      previous: "3"
+  run5:
+    needs: run4
+    if: needs.run4.outputs.done == 'false'
+    uses: ./.github/workflows/bootstrap-run.yml
+    with:
+      run: "5"
+      previous: "4"
+  run6:
+    needs: run5
+    if: needs.run5.outputs.done == 'false'
+    uses: ./.github/workflows/bootstrap-run.yml
+    with:
+      run: "6"
+      previous: "5"
