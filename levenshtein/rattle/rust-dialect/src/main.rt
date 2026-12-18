@@ -1,0 +1,193 @@
+// Levenshtein distance benchmark in Rattle's Rust dialect. See ../../SPEC.md.
+//
+// The Rust dialect needs no contracts or proofs. Like Rust, it checks indices and overflow at
+// run time and panics on a failure. Rattle still proves the program memory safe.
+//
+// `optimized` here is Myers' bit-parallel algorithm on one thread; threads come later.
+
+#![dialect(Rust)]
+
+use std::time::Instant;
+
+fn next_value(seed: &mut u64, k: u64) -> u64 {
+    *seed = (*seed * 1103515245 + 12345) % 2147483648;
+    (*seed >> 16) % k
+}
+
+fn min3(a: usize, b: usize, c: usize) -> usize {
+    let m = if a < b { a } else { b };
+    if m < c { m } else { c }
+}
+
+fn naive(a: &Vec<u8>, b: &Vec<u8>) -> usize {
+    let m = a.len();
+    let n = b.len();
+    let w = n + 1;
+    let mut d: Vec<usize> = Vec::new();
+    for _ in 0..(m + 1) * w {
+        d.push(0);
+    }
+    for i in 0..m + 1 {
+        d[i * w] = i;
+    }
+    for j in 0..n + 1 {
+        d[j] = j;
+    }
+    for i in 1..m + 1 {
+        for j in 1..n + 1 {
+            let cost = if a[i - 1] != b[j - 1] { 1 } else { 0 };
+            d[i * w + j] = min3(d[(i - 1) * w + j] + 1, d[i * w + j - 1] + 1, d[(i - 1) * w + j - 1] + cost);
+        }
+    }
+    d[m * w + n]
+}
+
+fn tworow(a: &Vec<u8>, b: &Vec<u8>) -> usize {
+    let n = b.len();
+    let mut prev: Vec<usize> = Vec::new();
+    let mut cur: Vec<usize> = Vec::new();
+    for j in 0..n + 1 {
+        prev.push(j);
+        cur.push(0);
+    }
+    for i in 1..a.len() + 1 {
+        cur[0] = i;
+        for j in 1..n + 1 {
+            let cost = if a[i - 1] != b[j - 1] { 1 } else { 0 };
+            cur[j] = min3(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+        }
+        for j in 0..n + 1 {
+            prev[j] = cur[j];
+        }
+    }
+    prev[n]
+}
+
+// peq[w * 4 + c]: where letter c occurs in word w of the pattern.
+fn build_peq(s: &Vec<u8>) -> Vec<u64> {
+    let words = (s.len() + 63) / 64;
+    let mut peq: Vec<u64> = Vec::new();
+    for _ in 0..words * 4 {
+        peq.push(0);
+    }
+    for i in 0..s.len() {
+        let index = (i / 64) * 4 + s[i] as usize;
+        peq[index] = peq[index] | (1u64 << (i % 64));
+    }
+    peq
+}
+
+fn myers(eq: &Vec<u64>, m: usize, b: &Vec<u8>, vp: &mut Vec<u64>, vn: &mut Vec<u64>) -> usize {
+    let words = (m + 63) / 64;
+    let last = 1u64 << ((m - 1) % 64);
+    for w in 0..words {
+        vp[w] = !0u64;
+        vn[w] = 0;
+    }
+    let mut score = m;
+    for j in 0..b.len() {
+        let c = b[j] as usize;
+        let mut hp_carry = 1u64;
+        let mut hn_carry = 0u64;
+        for w in 0..words {
+            let x = eq[w * 4 + c] | hn_carry;
+            let v_p = vp[w];
+            let v_n = vn[w];
+            let d0 = ((x & v_p).wrapping_add(v_p) ^ v_p) | x | v_n;
+            let mut hp = v_n | !(d0 | v_p);
+            let mut hn = d0 & v_p;
+            let hp_in = hp_carry;
+            let hn_in = hn_carry;
+            if w + 1 < words {
+                hp_carry = hp >> 63;
+                hn_carry = hn >> 63;
+            } else {
+                hp_carry = if hp & last != 0 { 1 } else { 0 };
+                hn_carry = if hn & last != 0 { 1 } else { 0 };
+            }
+            hp = (hp << 1) | hp_in;
+            hn = (hn << 1) | hn_in;
+            vp[w] = hn | !(d0 | hp);
+            vn[w] = hp & d0;
+        }
+        score = score + hp_carry as usize - hn_carry as usize;
+    }
+    score
+}
+
+fn run(variant: &str, strs: &Vec<Vec<u8>>) -> u64 {
+    let count = strs.len();
+    let mut sum = 0u64;
+    if variant == "optimized" {
+        let mut peqs: Vec<Vec<u64>> = Vec::new();
+        for i in 0..count {
+            peqs.push(build_peq(&strs[i]));
+        }
+        let mut vp: Vec<u64> = Vec::new();
+        let mut vn: Vec<u64> = Vec::new();
+        for _ in 0..8 {
+            vp.push(0);
+            vn.push(0);
+        }
+        for i in 0..count {
+            for j in i + 1..count {
+                sum += myers(&peqs[i], strs[i].len(), &strs[j], &mut vp, &mut vn) as u64;
+            }
+        }
+    } else {
+        for i in 0..count {
+            for j in i + 1..count {
+                let d = if variant == "naive" { naive(&strs[i], &strs[j]) } else { tworow(&strs[i], &strs[j]) };
+                sum += d as u64;
+            }
+        }
+    }
+    sum
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    assert!(args.len() == 4, "usage: lev naive|tworow|optimized N REPS");
+    let variant = args[1].as_str();
+    assert!(variant == "naive" || variant == "tworow" || variant == "optimized", "unknown variant");
+    let count: usize = args[2].parse().unwrap();
+    let reps: usize = args[3].parse().unwrap();
+    assert!(count >= 2 && reps >= 1, "need N >= 2 and REPS >= 1");
+
+    let mut seed = 42u64;
+    let mut strs: Vec<Vec<u8>> = Vec::new();
+    for _ in 0..count {
+        let len = 100 + next_value(&mut seed, 401) as usize;
+        let mut s: Vec<u8> = Vec::new();
+        for _ in 0..len {
+            s.push(next_value(&mut seed, 4) as u8);
+        }
+        strs.push(s);
+    }
+    let mut cells = 0u64;
+    for i in 0..count {
+        for j in i + 1..count {
+            cells += (strs[i].len() * strs[j].len()) as u64;
+        }
+    }
+
+    let mut checksum = run(variant, &strs); // warm-up
+    let mut times: Vec<f64> = Vec::new();
+    for _ in 0..reps {
+        let start = Instant::now();
+        checksum = run(variant, &strs);
+        times.push(start.elapsed().as_secs_f64() * 1000.0);
+    }
+    for i in 1..times.len() {
+        let mut j = i;
+        while j > 0 && times[j - 1] > times[j] {
+            times.swap(j - 1, j);
+            j -= 1;
+        }
+    }
+    let median = if reps % 2 == 1 { times[reps / 2] } else { (times[reps / 2 - 1] + times[reps / 2]) / 2.0 };
+    println!(
+        "RESULT lang=rattle-rust-dialect variant={} n={} reps={} threads=1 work={} min_ms={:.3} median_ms={:.3} checksum={}",
+        variant, count, reps, cells, times[0], median, checksum
+    );
+}

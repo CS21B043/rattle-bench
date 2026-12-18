@@ -112,4 +112,4 @@ for program in "${programs[@]}"; do
   done
 done
 
-python3 summarize.py "$raw" | tee "$OUT/summary.md"
+python3 ../common/summarize.py --unit GMAC/s "$raw" | tee "$OUT/summary.md"

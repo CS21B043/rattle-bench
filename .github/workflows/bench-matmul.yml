@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["matmul/**", ".github/workflows/bench-matmul.yml"]
+    paths: ["matmul/**", "common/**", ".github/workflows/bench-matmul.yml"]
 
 permissions:
   contents: read

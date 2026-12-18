@@ -1,0 +1,37 @@
+# Runs the Levenshtein distance benchmark for every language on one GitHub-hosted runner, so
+# that every language is measured on the same machine. Shared runners are noisy: each
+# configuration runs in several processes, and the summary reports the median of their best runs.
+name: Benchmark levenshtein
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["levenshtein/**", "common/**", ".github/workflows/bench-levenshtein.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchains
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang openjdk-21-jdk-headless >/dev/null
+          echo "/usr/lib/jvm/java-21-openjdk-amd64/bin" >> "$GITHUB_PATH"
+      - name: Run
+        env:
+          OUT: results
+        run: levenshtein/run.sh
+      - name: Summary
+        if: always()
+        run: |
+          { echo '```'; cat levenshtein/results/machine.txt; echo '```'; cat levenshtein/results/summary.md; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: levenshtein-results
+          path: levenshtein/results
