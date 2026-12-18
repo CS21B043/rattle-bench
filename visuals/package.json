@@ -1,0 +1,13 @@
+{
+  "name": "rattle-bench-visuals",
+  "private": true,
+  "type": "module",
+  "description": "Renders the benchmark race animations to MP4",
+  "scripts": {
+    "capture": "node capture.mjs"
+  },
+  "devDependencies": {
+    "ffmpeg-static": "^5.2.0",
+    "puppeteer-core": "^24.0.0"
+  }
+}

@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Levenshtein race</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  .viz-root {
+    color-scheme: dark;
+    --surface-1: #191919;
+  }
+  html, body { margin: 0; background: #191919; }
+  body { display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+  canvas { display: block; max-width: 100vw; max-height: 100vh; }
+  body.capture { display: block; min-height: 0; }
+  body.capture canvas { max-width: none; max-height: none; }
+</style>
+</head>
+<body class="viz-root">
+<canvas id="race" width="1080" height="1350" aria-label="Animated race of Levenshtein distance benchmarks by language"></canvas>
+<script src="race-data.js"></script>
+<script>
+// Every number drawn here comes from race-data.js, which build_race_data.py makes from a run.
+// render(t) is a pure function of time, so capture.mjs can render it frame by frame.
+const D = window.RACE_DATA;
+const W = 1080, H = 1350;
+const ink = { primary: "#efefef", secondary: "#9c9c9c", track: "#383838", surface: "#191919" };
+const color = { C: "#338ced", Rust: "#e76624", Java: "#00a888", Python: "#d28e05", Rattle: "#e24d8b" };
+const FONT = '"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+const ACT = 9, END = 5, CROSS = 0.7;  // seconds per act, end card, and the fastest lane's crossing
+const DURATION = ACT * D.acts.length + END;
+window.DURATION = DURATION;
+
+const ctx = document.getElementById("race").getContext("2d");
+
+function fmt(ms) {
+  if (ms >= 1000) return (ms / 1000).toFixed(2) + " s";
+  if (ms >= 100) return ms.toFixed(0) + " ms";
+  if (ms >= 10) return ms.toFixed(1) + " ms";
+  return ms.toFixed(2) + " ms";
+}
+function times(x) { return x >= 10 ? Math.round(x).toLocaleString("en-US") + "×" : x.toFixed(1) + "×"; }
+function fastest(lanes) { return lanes.filter(l => !l.pending).reduce((a, b) => (b.ms < a.ms ? b : a)); }
+function find(lanes, language, highlight) { return lanes.find(l => l.language === language && !!l.highlight === !!highlight && !l.pending); }
+
+// One speed scale for acts 1 and 2, so Python's new lane is compared fairly; act 3 gets its own.
+const scales = D.acts.map((act, i) => CROSS * 1000 / fastest(D.acts[i === 1 ? 0 : i].lanes).ms);
+
+function captions() {
+  const [a1, a2, a3] = D.acts;
+  const f1 = fastest(a1.lanes), py1 = find(a1.lanes, "Python"), smart = find(a2.lanes, "Python", true);
+  const out = [];
+  out.push(py1 && py1 !== f1
+    ? `${f1.language} finishes in ${fmt(f1.ms)}. Python takes ${fmt(py1.ms)}: ${times(py1.ms / f1.ms)} longer.`
+    : `${f1.language} is fastest, in ${fmt(f1.ms)}.`);
+  if (smart) {
+    out.push(smart.ms < f1.ms
+      ? `Python with a better algorithm: ${times(f1.ms / smart.ms)} faster than textbook ${f1.language}.`
+      : `Python with a better algorithm: ${times(py1.ms / smart.ms)} faster than textbook Python.`);
+  } else out.push("");
+  const f3 = fastest(a3.lanes);
+  const rest = a3.lanes.filter(l => !l.pending && l !== f3).sort((x, y) => x.ms - y.ms);
+  const second = rest[0], py3 = find(a3.lanes, "Python");
+  let c3 = second ? `${f3.language} and ${second.language}: within ${Math.round((second.ms / f3.ms - 1) * 100)}%.` : "";
+  if (py3 && py3 !== f3 && py3 !== second) c3 += ` Python: ${times(py3.ms / f3.ms)} behind.`;
+  out.push(c3);
+  return out;
+}
+const CAPTION = captions();
+
+function text(s, x, y, size, weight, fill, align) {
+  ctx.font = `${weight} ${size}px ${FONT}`;
+  ctx.fillStyle = fill;
+  ctx.textAlign = align || "left";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillText(s, x, y);
+}
+function wrap(s, x, y, size, weight, fill, maxWidth, lineHeight) {
+  ctx.font = `${weight} ${size}px ${FONT}`;
+  let line = "", yy = y;
+  for (const word of s.split(" ")) {
+    const test = line ? line + " " + word : word;
+    if (ctx.measureText(test).width > maxWidth && line) { text(line, x, yy, size, weight, fill); line = word; yy += lineHeight; }
+    else line = test;
+  }
+  if (line) text(line, x, yy, size, weight, fill);
+}
+const ease = x => (x <= 0 ? 0 : x >= 1 ? 1 : 1 - Math.pow(1 - x, 3));
+
+function header() {
+  text("Levenshtein distance race", 80, 110, 56, 700, ink.primary);
+  text(`${D.pairs} pairs of DNA strings · ${D.cpu} · same answer in every language`, 80, 156, 24, 400, ink.secondary);
+}
+function footer(slow) {
+  if (slow) text(`One crossing = one full run, shown ${times(slow)} slower than real time`, 80, 1296, 20, 400, ink.secondary);
+  text("github.com/CS21B043/rattle-bench", W - 80, 1296, 20, 600, ink.secondary, "right");
+}
+
+function drawAct(i, tAct) {
+  const act = D.acts[i], slow = scales[i];
+  const fade = ease(tAct / 0.4) * (1 - ease((tAct - (ACT - 0.4)) / 0.4));
+  ctx.globalAlpha = fade;
+  text(`${i + 1}/${D.acts.length}`, 80, 252, 22, 700, ink.secondary);
+  text(act.title, 140, 252, 38, 700, ink.primary);
+  text(act.subtitle, 80, 292, 24, 400, ink.secondary);
+
+  const lanes = act.lanes, top = 350, laneH = Math.min(150, 760 / lanes.length);
+  const x0 = 96, x1 = W - 96, run = tAct - 0.6;
+  lanes.forEach((l, k) => {
+    const y = top + k * laneH;
+    const appear = l.highlight ? ease((tAct - 1.0) / 0.5) : 1;
+    ctx.globalAlpha = fade * appear;
+    const c = color[l.language] || ink.secondary;
+    ctx.fillStyle = c;
+    ctx.beginPath(); ctx.arc(x0 - 8, y + 30, 7, 0, 2 * Math.PI); ctx.fill();
+    text(l.language, x0 + 10, y + 40, 34, 700, ink.primary);
+    ctx.font = `700 34px ${FONT}`;
+    const nameW = ctx.measureText(l.language).width;
+    text(l.detail, x0 + 26 + nameW, y + 40, 22, 400, ink.secondary);
+    if (l.highlight) {
+      ctx.font = `400 22px ${FONT}`;
+      text("NEW", x0 + 40 + nameW + ctx.measureText(l.detail).width, y + 40, 18, 700, c);
+    }
+    text(l.pending ? "results soon" : fmt(l.ms), x1, y + 40, 32, 700, l.pending ? ink.secondary : ink.primary, "right");
+
+    const ty = y + 82;
+    ctx.strokeStyle = ink.track; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x0, ty); ctx.lineTo(x1, ty); ctx.stroke();
+    if (l.pending) {
+      ctx.setLineDash([6, 6]); ctx.strokeStyle = c; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(x0 + 18, ty, 15, 0, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]);
+      text("compiler still building", x1, ty + 38, 18, 400, ink.secondary, "right");
+      return;
+    }
+    const period = l.ms * slow / 1000;                       // seconds per crossing on screen
+    const crossings = Math.max(0, run - (l.highlight ? 0.9 : 0)) / period;
+    const p = crossings % 2, f = p < 1 ? p : 2 - p;
+    const r = 16, bx = x0 + r + f * (x1 - x0 - 2 * r);
+    if (l.highlight) {
+      ctx.strokeStyle = c; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(bx, ty, r + 7, 0, 2 * Math.PI); ctx.stroke();
+    }
+    ctx.fillStyle = ink.surface;                              // 2px surface ring
+    ctx.beginPath(); ctx.arc(bx, ty, r + 2, 0, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = c;
+    ctx.beginPath(); ctx.arc(bx, ty, r, 0, 2 * Math.PI); ctx.fill();
+    text(`${Math.floor(crossings)} runs`, x1, ty + 38, 18, 400, ink.secondary, "right");
+  });
+
+  ctx.globalAlpha = fade * ease((tAct - 2.5) / 0.6);
+  wrap(CAPTION[i], 80, 1190, 30, 600, ink.primary, W - 160, 42);
+  ctx.globalAlpha = fade;
+  footer(slow);
+  ctx.globalAlpha = 1;
+}
+
+function drawEnd(tEnd) {
+  const a = ease(tEnd / 0.5);
+  ctx.globalAlpha = a;
+  const smart = find(D.acts[1].lanes, "Python", true), f1 = fastest(D.acts[0].lanes);
+  const won = smart && smart.ms < f1.ms;
+  text(won ? "The algorithm" : "Algorithms matter", 80, 470, 72, 800, ink.primary);
+  text(won ? "beat the language." : "as much as languages.", 80, 556, 72, 800, ink.primary);
+  const factors = D.acts[0].lanes.map(l => {
+    const best = find(D.acts[2].lanes, l.language);
+    return !l.pending && best ? l.ms / best.ms : null;
+  }).filter(Boolean);
+  if (factors.length)
+    wrap(`Going all out made every language ${times(Math.min(...factors))}–${times(Math.max(...factors))} faster than its textbook version.`,
+         80, 660, 30, 400, ink.secondary, W - 160, 42);
+  text("Same task, same machine, same answer", 80, 820, 28, 600, ink.primary);
+  text(`(sum of all ${D.pairs} distances: ${D.checksum.toLocaleString("en-US")})`, 80, 862, 24, 400, ink.secondary);
+  ctx.fillStyle = color.Rattle;
+  ctx.beginPath(); ctx.arc(92, 974, 9, 0, 2 * Math.PI); ctx.fill();
+  text("Next: Rattle, Anthropic's verified language, once its compiler builds.", 116, 984, 26, 400, ink.primary);
+  text("Code, rules and raw data", 80, 1130, 26, 400, ink.secondary);
+  text("github.com/CS21B043/rattle-bench", 80, 1176, 34, 700, ink.primary);
+  text("dhananjayan.com", W - 80, 1296, 20, 600, ink.secondary, "right");
+  ctx.globalAlpha = 1;
+}
+
+function render(t) {
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = ink.surface;
+  ctx.fillRect(0, 0, W, H);
+  header();
+  const i = Math.floor(t / ACT);
+  if (i < D.acts.length) drawAct(i, t - i * ACT);
+  else drawEnd(t - D.acts.length * ACT);
+}
+window.render = render;
+
+if (new URLSearchParams(location.search).has("capture")) {
+  document.body.classList.add("capture");
+  render(0);
+} else {
+  const start = performance.now();
+  (function loop() {
+    render(((performance.now() - start) / 1000) % DURATION);
+    requestAnimationFrame(loop);
+  })();
+}
+</script>
+</body>
+</html>
