@@ -1,0 +1,8 @@
+{
+  "name": "rattle-bench",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
+  "hostRequirements": {
+    "cpus": 8,
+    "memory": "32gb"
+  }
+}
