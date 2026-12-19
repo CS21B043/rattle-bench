@@ -16,13 +16,13 @@ The Rattle programs are written in its Rust dialect. Upstream's `rattle_binary` 
 
 | Kernel | Rattle | Rust | Rattle's time vs Rust's |
 |---|--:|--:|--:|
-| Levenshtein, bit-parallel (Myers), 200 strings | 86.5–86.8 ms | 74.3 ms | 1.17× |
-| Levenshtein, textbook two-row, 200 strings | 2.75–2.76 s | 2.47 s | 1.12× |
+| Levenshtein, bit-parallel (Myers), 200 strings (19,900 pairs) | 86.5–86.8 ms | 74.3 ms | 1.17× |
+| Levenshtein, textbook two-row, 200 strings (19,900 pairs) | 2.75–2.76 s | 2.47 s | 1.12× |
 | Matrix multiplication, naive, 256×256 | 14.7–15.5 ms | 12.5–12.8 ms | 1.21× |
 | Matrix multiplication, naive, 1024×1024 | 2.40–2.50 s | 2.45–2.50 s | a tie (the ranges overlap) |
-| Matrix multiplication, reordered, 256×256 | 9.2–9.7 ms | 2.57–2.65 ms | 3.75× |
+| Matrix multiplication, reordered, 256×256 | 9.2–9.7 ms | 2.57–2.65 ms | 3.76× |
 
-Rattle kept its run-time index and overflow checks on, as Rust did. On the four rows with plain scalar inner loops, it takes between the same time as Rust and 1.21× as long, on this runner. The reordered loop is one that the C and Rust compilers auto-vectorize, and there Rattle takes 3.75× as long. That is probably a limit of today's research-preview compiler, not of the language; I haven't inspected its machine code. Optimized and multithreaded Rattle ports are next.
+Rattle kept its run-time index and overflow checks on, as Rust did. On the four rows with plain scalar inner loops, it takes between the same time as Rust and 1.21× as long, on this runner. The reordered loop is one that the C and Rust compilers auto-vectorize, and there Rattle takes 3.76× as long. My guess is that today's research-preview compiler doesn't auto-vectorize it yet, but I haven't inspected its machine code. If that's right, it's a limit of today's compiler, not of the language. Optimized and multithreaded Rattle ports are next.
 
 **Best of each language at matrix multiplication, 256×256** (billions of multiply-adds per second):
 
