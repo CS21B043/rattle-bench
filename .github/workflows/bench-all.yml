@@ -66,6 +66,16 @@ jobs:
         env:
           OUT: results
         run: levenshtein/run.sh
+      - name: Keep the binaries and their disassembly
+        if: always()
+        run: |
+          mkdir -p binaries
+          cp matmul/build/* binaries/ 2>/dev/null || true
+          for f in /mnt/rattle-out/rattle-*; do [ -f "$f" ] && cp "$f" binaries/; done
+          for f in binaries/*; do
+            file "$f" | grep -q ELF && objdump -d --no-show-raw-insn -M intel "$f" | gzip > "$f.asm.gz"
+          done
+          (cd binaries && sha256sum * > SHA256SUMS)
       - name: Summary
         if: always()
         run: |
@@ -81,3 +91,4 @@ jobs:
           path: |
             matmul/results
             levenshtein/results
+            binaries
