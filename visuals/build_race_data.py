@@ -57,25 +57,13 @@ def main():
     cores = max(e["threads"] for e in entries)
     unit = "cores" if machine.get("cpu", "").startswith("Apple") else "vCPUs"  # cloud runners share cores
 
-    textbook = [lane(best(entries, n, lang, "tworow", False), lang, "two-row DP · 1 core") for lang in langs]
-    # Act 2 changes only the algorithm, so its new lane runs on one core, like the textbook lanes.
-    smart_python = lane(best(entries, n, "Python", "optimized", False), "Python", "bit-parallel · 1 core")
-    # In act 2 the new Python lane takes the place of the textbook one: one lane per language.
-    others = [l for l in textbook if l["language"] != "Python"]
-    all_out = []
-    for lang in langs:
-        multi = best(entries, n, lang, "optimized", True)
-        if multi is None and best(entries, n, lang, "optimized", False):  # no threaded port yet: its best on 1 core
-            all_out.append(lane(best(entries, n, lang, "optimized", False), lang, "bit-parallel · 1 core (no threads yet)"))
-        else:
-            all_out.append(lane(multi, lang, f"bit-parallel · {cores} {unit}"))
-    # Rattle against the fastest other language, both bit-parallel on one core, for the end card.
-    one_core = {lang: best(entries, n, lang, "optimized", False) for lang in langs}
-    rattle = None
-    if one_core.get("Rattle"):
-        rival = min((e for lang, e in one_core.items() if e and lang != "Rattle"), key=lambda e: e["ms"], default=None)
-        if rival:
-            rattle = {"ms": one_core["Rattle"]["ms"], "rival": rival["language"], "rival_ms": rival["ms"]}
+    def focus(lanes):
+        """Rattle is the subject of the video: mark its lane."""
+        return by_speed([dict(l, focus=True) if l["language"] == "Rattle" else l for l in lanes])
+
+    # Both acts run on one core, so Rattle (which has no threaded port yet) is compared fairly.
+    textbook = focus([lane(best(entries, n, lang, "tworow", False), lang, "two-row DP · 1 core") for lang in langs])
+    best_algo = focus([lane(best(entries, n, lang, "optimized", False), lang, "bit-parallel · 1 core") for lang in langs])
 
     count = n
     data = {
@@ -84,14 +72,9 @@ def main():
         "checksum": min(checksums[n]),
         "cpu": cpu_name(machine.get("cpu", "unknown CPU")),
         "cores": cores,
-        "rattle": rattle,
         "acts": [
-            {"title": "The classic race", "subtitle": "Textbook algorithm (two-row dynamic programming), one core",
-             "lanes": by_speed(textbook)},
-            {"title": "Now give Python a better algorithm", "subtitle": "Same lanes, same speed scale",
-             "lanes": by_speed(others + [dict(smart_python, highlight=True)])},
-            {"title": "Everyone goes all out", "subtitle": f"Bit-parallel algorithm (Myers), all {cores} {unit}",
-             "lanes": by_speed(all_out)},
+            {"title": "Textbook algorithm", "subtitle": "Two-row dynamic programming, one core", "lanes": textbook},
+            {"title": "Best algorithm", "subtitle": "Bit-parallel (Myers), one core", "lanes": best_algo},
         ],
     }
     print("window.RACE_DATA = " + json.dumps(data, indent=1) + ";")

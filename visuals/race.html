@@ -43,30 +43,27 @@ function times(x) { return x >= 10 ? Math.round(x).toLocaleString("en-US") + "×
 function fastest(lanes) { return lanes.filter(l => !l.pending).reduce((a, b) => (b.ms < a.ms ? b : a)); }
 function find(lanes, language, highlight) { return lanes.find(l => l.language === language && !!l.highlight === !!highlight && !l.pending); }
 
-// One speed scale for acts 1 and 2, so Python's new lane is compared fairly; act 3 gets its own.
-const scales = D.acts.map((act, i) => CROSS * 1000 / fastest(D.acts[i === 1 ? 0 : i].lanes).ms);
+// Each act is slowed down so its fastest lane crosses in CROSS seconds; the subtitle says by how much.
+const scales = D.acts.map(act => CROSS * 1000 / fastest(act.lanes).ms);
 
+// How Rattle compares with Rust (and any language tied with Rust), in words.
+function versus(r, lanes) {
+  const rust = find(lanes, "Rust");
+  if (!rust) return "";
+  const tied = lanes.filter(l => !l.pending && l.language !== "Rattle" && Math.abs(l.ms / rust.ms - 1) < 0.01)
+    .sort((x, y) => (x.language === "Rust" ? -1 : y.language === "Rust" ? 1 : 0)).map(l => l.language).join(" and ");
+  const q = r.ms / rust.ms;
+  if (q < 0.99) return `${Math.round((1 - q) * 100)}% faster than ${tied}`;
+  if (q <= 1.01) return `tied with ${tied}`;
+  if (q < 1.5) return `within ${Math.round((q - 1) * 100)}% of ${tied}`;
+  return `${times(q)} ${tied}'s time`;
+}
 function captions() {
-  const [a1, a2, a3] = D.acts;
-  const f1 = fastest(a1.lanes), py1 = find(a1.lanes, "Python"), smart = find(a2.lanes, "Python", true);
-  const out = [];
-  out.push(py1 && py1 !== f1
-    ? `${f1.language} finishes in ${fmt(f1.ms)}. Python takes ${fmt(py1.ms)}: ${times(py1.ms / f1.ms)} longer.`
-    : `${f1.language} is fastest, in ${fmt(f1.ms)}.`);
-  if (smart) {
-    out.push(smart.ms < f1.ms
-      ? `Python with a better algorithm: ${times(f1.ms / smart.ms)} faster than textbook ${f1.language}.`
-      : `Python with a better algorithm: ${fmt(py1.ms)} → ${fmt(smart.ms)}, ${times(py1.ms / smart.ms)} faster than textbook Python` +
-        (smart.ms / f1.ms < 2 ? `, and only ${times(smart.ms / f1.ms)} behind textbook ${f1.language}.` : "."));
-  } else out.push("");
-  const f3 = fastest(a3.lanes);
-  const rest = a3.lanes.filter(l => !l.pending && l !== f3).sort((x, y) => x.ms - y.ms);
-  const second = rest[0], py3 = find(a3.lanes, "Python");
-  const gap = second ? Math.round((second.ms / f3.ms - 1) * 100) : 0;
-  let c3 = second ? `${f3.language} and ${second.language}: ${gap < 1 ? "a tie" : `within ${gap}%`}.` : "";
-  if (py3 && py3 !== f3 && py3 !== second) c3 += ` Python: ${times(py3.ms / f3.ms)} behind.`;
-  out.push(c3);
-  return out;
+  return D.acts.map((act, i) => {
+    const r = find(act.lanes, "Rattle");
+    if (!r) return "";
+    return `Rattle: ${fmt(r.ms)}, ${versus(r, act.lanes)}` + (i === 0 ? ", with memory safety proved." : ", on the same algorithm.");
+  });
 }
 const CAPTION = captions();
 
@@ -90,8 +87,8 @@ function wrap(s, x, y, size, weight, fill, maxWidth, lineHeight) {
 const ease = x => (x <= 0 ? 0 : x >= 1 ? 1 : 1 - Math.pow(1 - x, 3));
 
 function header() {
-  text("Levenshtein distance race", 80, 110, 56, 700, ink.primary);
-  text(`${D.pairs} pairs of DNA strings · ${D.cpu} · same answer in every language`, 80, 156, 24, 400, ink.secondary);
+  text("Rattle vs C, Rust, Java and Python", 80, 110, 52, 700, ink.primary);
+  text(`Levenshtein distance on ${D.pairs} pairs of DNA strings · ${D.cpu}`, 80, 156, 24, 400, ink.secondary);
 }
 function footer(slow) {
   if (slow) text(`One crossing = one full run, shown ${times(slow)} slower than real time`, 80, 1296, 20, 400, ink.secondary);
@@ -104,12 +101,17 @@ function drawAct(i, tAct) {
   ctx.globalAlpha = fade;
   text(`${i + 1}/${D.acts.length}`, 80, 252, 22, 700, ink.secondary);
   text(act.title, 140, 252, 38, 700, ink.primary);
-  text(act.subtitle, 80, 292, 24, 400, ink.secondary);
+  text(`${act.subtitle} · slowed ${times(slow)}`, 80, 292, 24, 400, ink.secondary);
 
   const lanes = act.lanes, top = 350, laneH = Math.min(150, 760 / lanes.length);
   const x0 = 96, x1 = W - 96, run = tAct - 0.6;
   lanes.forEach((l, k) => {
     const y = top + k * laneH;
+    if (l.focus) {                                            // Rattle's lane: a faint band behind it
+      ctx.globalAlpha = fade * 0.10;
+      ctx.fillStyle = color.Rattle;
+      ctx.beginPath(); ctx.roundRect(x0 - 28, y - 6, x1 - x0 + 56, laneH - 8, 10); ctx.fill();
+    }
     const appear = (l.highlight ? ease((tAct - 1.0) / 0.5) : 1);
     ctx.globalAlpha = fade * appear;
     const c = color[l.language] || ink.secondary;
@@ -119,9 +121,10 @@ function drawAct(i, tAct) {
     ctx.font = `700 34px ${FONT}`;
     const nameW = ctx.measureText(l.language).width;
     text(l.detail, x0 + 26 + nameW, y + 40, 22, 400, ink.secondary);
-    if (l.highlight) {
+    const tag = l.highlight ? "NEW" : l.focus ? "PROVED SAFE" : null;
+    if (tag) {
       ctx.font = `400 22px ${FONT}`;
-      text("NEW", x0 + 40 + nameW + ctx.measureText(l.detail).width, y + 40, 18, 700, c);
+      text(tag, x0 + 40 + nameW + ctx.measureText(l.detail).width, y + 40, 18, 700, c);
     }
     text(l.pending ? "results soon" : fmt(l.ms), x1, y + 40, 32, 700, l.pending ? ink.secondary : ink.primary, "right");
 
@@ -138,7 +141,7 @@ function drawAct(i, tAct) {
     const crossings = Math.max(0, run - (l.highlight ? 0.9 : 0)) / period;
     const p = crossings % 2, f = p < 1 ? p : 2 - p;
     const r = 16, bx = x0 + r + f * (x1 - x0 - 2 * r);
-    if (l.highlight) {
+    if (l.highlight || l.focus) {
       ctx.strokeStyle = c; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(bx, ty, r + 7, 0, 2 * Math.PI); ctx.stroke();
     }
@@ -159,31 +162,24 @@ function drawAct(i, tAct) {
 function drawEnd(tEnd) {
   const a = ease(tEnd / 0.5);
   ctx.globalAlpha = a;
-  const smart = find(D.acts[1].lanes, "Python", true), f1 = fastest(D.acts[0].lanes);
-  const won = smart && smart.ms < f1.ms;
-  text(won ? "The algorithm" : "Algorithms matter", 80, 470, 72, 800, ink.primary);
-  text(won ? "beat the language." : "as much as languages.", 80, 556, 72, 800, ink.primary);
-  const factors = D.acts[0].lanes.map(l => {
-    const best = find(D.acts[2].lanes, l.language);
-    return !l.pending && best ? l.ms / best.ms : null;
-  }).filter(Boolean);
-  if (factors.length)
-    wrap(`Going all out made every language ${times(Math.min(...factors))}–${times(Math.max(...factors))} faster than its textbook version.`,
+  const last = D.acts[D.acts.length - 1], r = find(last.lanes, "Rattle");
+  text("Proved memory-safe.", 80, 470, 72, 800, ink.primary);
+  if (r) {
+    const v = versus(r, last.lanes);
+    text(v.charAt(0).toUpperCase() + v.slice(1) + ".", 80, 556, 72, 800, color.Rattle);
+    const parts = D.acts.map(act => {
+      const x = find(act.lanes, "Rattle");
+      return x ? `${versus(x, act.lanes)} with the ${act.title.toLowerCase()}` : null;
+    }).filter(Boolean);
+    wrap(`Rattle, Anthropic's new verified language, on one core: ${parts.join(", and ")}.`,
          80, 660, 30, 400, ink.secondary, W - 160, 42);
+  }
   text("Same task, same machine, same answer", 80, 820, 28, 600, ink.primary);
   text(`(sum of all ${D.pairs} distances: ${D.checksum.toLocaleString("en-US")})`, 80, 862, 24, 400, ink.secondary);
   ctx.fillStyle = color.Rattle;
   ctx.beginPath(); ctx.arc(92, 974, 9, 0, 2 * Math.PI); ctx.fill();
-  if (D.rattle) {
-    const r = D.rattle.ms / D.rattle.rival_ms;
-    const versus = r < 1 ? `${times(1 / r)} faster than ${D.rattle.rival}`
-                 : r < 1.5 ? `within ${Math.max(1, Math.round((r - 1) * 100))}% of ${D.rattle.rival}`
-                 : `in ${times(r)} ${D.rattle.rival}'s time`;
-    wrap(`Rattle, Anthropic's new verified language, proved its program memory-safe, then ran the bit-parallel version ${versus} on one core.`,
-         116, 984, 26, 400, ink.primary, W - 196, 38);
-  } else {
-    text("Next: Rattle, Anthropic's verified language, once its compiler builds.", 116, 984, 26, 400, ink.primary);
-  }
+  wrap("A research preview, two days old. No multithreaded Rattle version yet, so this race is on one core.",
+       116, 984, 26, 400, ink.primary, W - 196, 38);
   text("Code, rules and raw data", 80, 1130, 26, 400, ink.secondary);
   text("github.com/CS21B043/rattle-bench", 80, 1176, 34, 700, ink.primary);
   text("dhananjayan.com", W - 80, 1296, 20, 600, ink.secondary, "right");
