@@ -13,7 +13,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "common"))
 from summarize import entries_of, parse  # noqa: E402
 
-ORDER = ["C", "Rust", "Java", "Python", "Rattle"]  # lane order, and the order of the palette slots
+ORDER = ["C", "Rust", "Java", "Python", "Rattle"]  # the order of the palette slots (lanes are drawn fastest first)
 
 
 def best(entries, n, language, variant, multi):
@@ -26,6 +26,11 @@ def lane(e, language, detail):
     if e is None:
         return {"language": language, "pending": True, "detail": detail}
     return {"language": language, "label": e["lang"], "detail": detail, "ms": e["ms"], "threads": e["threads"]}
+
+
+def by_speed(lanes):
+    """Fastest lane first; lanes with no result yet go last."""
+    return sorted(lanes, key=lambda l: (l.get("pending", False), l.get("ms", 0)))
 
 
 def with_after(lanes, language, extra):
@@ -90,11 +95,11 @@ def main():
         "rattle": rattle,
         "acts": [
             {"title": "The classic race", "subtitle": "Textbook algorithm (two-row dynamic programming), one core",
-             "lanes": textbook},
+             "lanes": by_speed(textbook)},
             {"title": "Now give Python a better algorithm", "subtitle": "Same lanes, same speed scale",
-             "lanes": with_after(textbook, "Python", dict(smart_python, highlight=True))},
+             "lanes": by_speed(with_after(textbook, "Python", dict(smart_python, highlight=True)))},
             {"title": "Everyone goes all out", "subtitle": f"Bit-parallel algorithm (Myers), all {cores} {unit}",
-             "lanes": all_out},
+             "lanes": by_speed(all_out)},
         ],
     }
     print("window.RACE_DATA = " + json.dumps(data, indent=1) + ";")
