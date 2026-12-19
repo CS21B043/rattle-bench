@@ -6,6 +6,8 @@ Independent, reproducible benchmarks of [Rattle](https://github.com/anthropics/r
 
 ![Matrix multiplication: what each level of effort buys](docs/matmul-levels.png)
 
+Write-up: [I benchmarked Anthropic's new verified language against C, Rust and Java, for $0](https://dhananjayan.com/blog/rattle-benchmarks).
+
 ## Results
 
 From [one run](https://github.com/CS21B043/rattle-bench/actions/runs/50468399622) of the **Benchmark all** workflow on a GitHub-hosted runner: Intel Xeon Platinum 8573C, 4 vCPUs, 15.6 GiB, Ubuntu 24.04. gcc 13.3, clang 18.1, rustc 1.100.1, OpenJDK 21, Python 3.12 with NumPy 2.5, and Rattle at commit `3237c1496`. Every language gave the same checksum at every size. The run's artifact also holds every compiled program and its disassembly.
