@@ -19,7 +19,7 @@ ORDER = ["C", "Rust", "Java", "Python", "Rattle", "NumPy"]  # the order of the p
 
 def best(entries, n, language, variants, multi):
     pick = [e for e in entries if e["n"] == n and e["language"] == language and e["variant"] in variants
-            and (e["threads"] > 1) == multi]
+            and (e["threads"] > 1) == multi and "overflow-checks" not in e["lang"]]
     if not pick:
         return None
     e = min(pick, key=lambda e: e["ms"])
