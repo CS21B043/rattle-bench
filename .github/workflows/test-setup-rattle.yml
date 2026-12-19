@@ -27,3 +27,19 @@ jobs:
           out=$(bazel cquery --override_module=rattle="$RATTLE_WORKSPACE" --output=files //:hello 2>/dev/null)
           "./$out" | tee output.txt
           grep -q "= 5050" output.txt
+      - name: Time an unproved build with prebuilt library interfaces
+        run: |
+          cd "$RATTLE_WORKSPACE"
+          libs="core os access heap global alloc std"
+          bazel build --output_groups=code $(for c in $libs; do echo "//library/$c"; done)
+          args=$(for c in $libs; do echo "$c=bazel-bin/library/$c/$c.rti"; done)
+          main="$GITHUB_WORKSPACE/setup-rattle/example/src/main.rt"
+          for opt in "" -O3; do
+            start=$(date +%s%N)
+            # shellcheck disable=SC2086
+            rattle build --unproved $opt --crate-name hello --output "$RUNNER_TEMP/hello$opt" \
+              --library-crates core,os,access,heap,global,alloc,std $args hello="$main",core,std
+            echo "unproved ${opt:-dev} build: $(( ($(date +%s%N) - start) / 1000000 )) ms"
+            "$RUNNER_TEMP/hello$opt"
+          done
+          ls -l "$RUNNER_TEMP"/hello*
