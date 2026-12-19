@@ -19,9 +19,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          RUN=$(gh run list -R "$GITHUB_REPOSITORY" --workflow build-rattle.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          RUN=$(gh run list -R "$GITHUB_REPOSITORY" --workflow build-rattle.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
           sudo mkdir -p /mnt/rattle-dist /mnt/rattle-out /mnt/rattle-src && sudo chown "$USER" /mnt/rattle-dist /mnt/rattle-out /mnt/rattle-src
-          gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n rattle-compiler -D /mnt/rattle-dist
+          if [ -n "$RUN" ]; then
+            gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n rattle-compiler -D /mnt/rattle-dist
+            COMPILER_FROM="compiler from run $RUN"
+          else
+            # No 'Build Rattle' run in this repository, as in a new fork: use the released compiler,
+            # pinned by the archive's hash (the compiler's own is checked against SHA256SUMS below).
+            archive=rattle-3237c1496-x86_64-linux.tar.zst
+            curl -fsSL --retry 3 -o "/mnt/rattle-dist/$archive" "https://github.com/CS21B043/rattle-bench/releases/download/rattle-3237c1496/$archive"
+            echo "05c736b843a8db2713e532f3c047bb35ba4d3f7d05e24341dc5c36dc4b74af8d  $archive" > "/mnt/rattle-dist/$archive.sha256"
+            COMPILER_FROM="released compiler rattle-3237c1496"
+          fi
           cd /mnt/rattle-dist && sha256sum -c ./*.sha256 && tar --zstd -xf ./*.tar.zst
           dir=$(find /mnt/rattle-dist -mindepth 1 -maxdepth 1 -type d -name 'rattle-*')
           (cd "$dir" && sha256sum -c SHA256SUMS)

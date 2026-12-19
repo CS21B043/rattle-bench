@@ -1,0 +1,39 @@
+name: Results from your machine
+description: Share a run of the benchmarks on a machine we haven't measured.
+title: "Results: <CPU model>"
+labels: ["results"]
+body:
+  - type: input
+    id: run
+    attributes:
+      label: Run
+      description: A link to your GitHub Actions run, or say "local".
+    validations:
+      required: true
+  - type: textarea
+    id: machine
+    attributes:
+      label: Machine
+      description: CPU model, core count, memory, OS, and the compiler versions (gcc, clang, rustc, Java, Python).
+    validations:
+      required: true
+  - type: input
+    id: rattle
+    attributes:
+      label: Rattle compiler
+      description: Its SHA-256, and whether you downloaded it from this repository's release or bootstrapped it yourself.
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: Results
+      description: The RESULT lines, or the summary tables from the run's artifact.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything surprising
+      description: Optional. Mismatched checksums, very different ratios, build problems.
