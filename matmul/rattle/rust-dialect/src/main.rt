@@ -47,6 +47,21 @@ fn reordered(a: &Vec<i32>, b: &Vec<i32>, c: &mut Vec<i32>, n: usize) {
     }
 }
 
+// `reordered` without overflow checks: wrapping arithmetic, which is what Rust's release builds do.
+fn reordered_wrapping(a: &Vec<i32>, b: &Vec<i32>, c: &mut Vec<i32>, n: usize) {
+    for i in 0..n * n {
+        c[i] = 0;
+    }
+    for i in 0..n {
+        for k in 0..n {
+            let x = a[i * n + k];
+            for j in 0..n {
+                c[i * n + j] = c[i * n + j].wrapping_add(x.wrapping_mul(b[k * n + j]));
+            }
+        }
+    }
+}
+
 // packed[(p * n + k) * NR + j] = b[k * n + p * NR + j]: panel p holds 16 columns of B, row by row.
 fn pack(b: &Vec<i32>, packed: &mut Vec<i32>, n: usize) {
     let panels = n / NR;
@@ -143,6 +158,8 @@ fn run(variant: &str, a: &Vec<i32>, b: &Vec<i32>, c: &mut Vec<i32>, n: usize, pa
         naive(a, b, c, n);
     } else if variant == "reordered" {
         reordered(a, b, c, n);
+    } else if variant == "reordered-wrapping" {
+        reordered_wrapping(a, b, c, n);
     } else {
         optimized(a, b, c, n, packed, threads);
     }
@@ -167,9 +184,12 @@ fn thread_count(variant: &str) -> usize {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    assert!(args.len() == 4, "usage: matmul naive|reordered|optimized N REPS");
+    assert!(args.len() == 4, "usage: matmul naive|reordered|reordered-wrapping|optimized N REPS");
     let variant = args[1].as_str();
-    assert!(variant == "naive" || variant == "reordered" || variant == "optimized", "unknown variant");
+    assert!(
+        variant == "naive" || variant == "reordered" || variant == "reordered-wrapping" || variant == "optimized",
+        "unknown variant"
+    );
     let n: usize = args[2].parse().unwrap();
     let reps: usize = args[3].parse().unwrap();
     assert!(n >= 1 && n <= 2048 && reps >= 1, "need 1 <= N <= 2048 and REPS >= 1");

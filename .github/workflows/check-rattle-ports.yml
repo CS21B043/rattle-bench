@@ -39,6 +39,7 @@ jobs:
           cp /mnt/rattle-out/rattle-* out/
           rustc -C opt-level=3 -o out/rust-matmul matmul/rust/matmul.rs
           rustc -C opt-level=3 -o out/rust-lev levenshtein/rust/lev.rs
+          rustc -C opt-level=3 -C overflow-checks=on -o out/rust-overflow-checks-matmul matmul/rust/matmul.rs
       - name: Compare answers and times with Rust
         run: |
           set -x
@@ -52,5 +53,13 @@ jobs:
               THREADS=$t out/rust-lev optimized $n 3
             done
           done
-          out/rattle-matmul reordered 256 3
+          # Is the reordered gap the overflow checks? Each side with and without them.
+          for n in 256 1024; do
+            out/rattle-matmul reordered $n 5
+            out/rattle-matmul reordered-wrapping $n 5
+            out/rust-matmul reordered $n 5
+            LANG_LABEL=rust-overflow-checks out/rust-overflow-checks-matmul reordered $n 5
+          done
+          objdump -d --no-show-raw-insn -M intel out/rattle-matmul > rattle.asm
+          echo "ymm lines in Rattle's program: $(grep -c ymm rattle.asm)"
           out/rattle-levenshtein tworow 20 3
