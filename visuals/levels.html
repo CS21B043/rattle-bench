@@ -143,11 +143,11 @@ if (D.bounds && D.bounds.length) {
   notes.push(`Rust's bounds checks cost ${most.factor.toFixed(1)}× in the reordered loop with CPU-specific flags,` +
              ` ${least.factor.toFixed(1)}× by default.`);
 }
-const rattle = lang("Rattle");
-if (rattle && rust && rattle.levels[0] && rattle.levels[1] && rust.levels[0] && rust.levels[1]) {
-  const ratio = i => (rattle.levels[i].ms / rust.levels[i].ms).toFixed(1) + "×";
-  notes.push(`Rattle (Rust dialect: proved memory-safe, indices still checked) takes ${ratio(0)} Rust's time naive,` +
-             ` ${ratio(1)} reordered.`);
+if (D.overflow) {
+  const o = D.overflow, fmtx = x => x.toFixed(1) + "×";
+  notes.push(`Rattle checks every addition and multiplication for overflow, and Rust's release builds don't.` +
+             ` In the reordered loop those checks cost Rattle ${fmtx(o.checked_ms / o.wrapping_ms)};` +
+             ` without them it takes ${fmtx(o.wrapping_ms / o.rust_ms)} Rust's time.`);
 }
 let ny = Y1 + 160;
 notes.forEach(s => {

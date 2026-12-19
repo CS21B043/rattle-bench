@@ -44,4 +44,4 @@ If that isn't enough for your use, bootstrap the compiler yourself with [`script
 
 ## License
 
-The action is MIT licensed, like the rest of this repository. Rattle is Apache-2.0, and the release includes its license and notices.
+The action is Apache-2.0, like the rest of this repository and like Rattle. The release includes Rattle's license and notices.

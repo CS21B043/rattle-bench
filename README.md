@@ -10,7 +10,7 @@ Independent, reproducible benchmarks of [Rattle](https://github.com/anthropics/r
 
 From [one run](https://github.com/CS21B043/rattle-bench/actions/runs/50411098686) of the **Benchmark all** workflow on a GitHub-hosted runner: AMD EPYC 9V74, 4 vCPUs, 15.6 GiB, Ubuntu 24.04. gcc 13.3, clang 18.1, rustc 1.100.1, OpenJDK 21, Python 3.12 with NumPy 2.5, and Rattle at commit `3237c1496`. Every language gave the same checksum at every size.
 
-The Rattle programs are written in its Rust dialect. Upstream's `rattle_binary` rule proved them memory safe and compiled them at `-O3` in 10 minutes, standard library included. Like Rust, the dialect still checks indices and overflow at run time.
+The Rattle programs are written in its Rust dialect. Upstream's `rattle_binary` rule proved them memory safe and compiled them at `-O3` in 10 minutes, standard library included. Like Rust, the dialect checks indices at run time. Unlike Rust's release builds, it also checks every addition and multiplication for overflow.
 
 **Rattle and Rust, one core.** Each cell is the range of the best time in each of three separate processes. The ratio compares their medians.
 

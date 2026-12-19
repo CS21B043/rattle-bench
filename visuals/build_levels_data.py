@@ -69,8 +69,16 @@ def main():
                 costs.append({"label": label, "checked_ms": r, "unchecked_ms": u, "factor": r / u})
         bounds = sorted(costs, key=lambda x: x["factor"]) or None
 
+    # What Rattle's overflow checks cost: its reordered loop with and without them, against Rust's.
+    r_checked = best(entries, n, "Rattle", {"reordered"}, False)
+    r_wrapping = best(entries, n, "Rattle", {"reordered-wrapping"}, False)
+    overflow = None
+    if r_checked and r_wrapping and checked:
+        overflow = {"checked_ms": r_checked["ms"], "wrapping_ms": r_wrapping["ms"], "rust_ms": checked["ms"]}
+
     data = {"n": n, "checksum": min(checksums[n]), "cpu": cpu_name(machine.get("cpu", "unknown CPU")),
-            "cores": max(e["threads"] for e in entries), "languages": languages, "bounds": bounds}
+            "cores": max(e["threads"] for e in entries), "languages": languages, "bounds": bounds,
+            "overflow": overflow}
     print("window.LEVELS_DATA = " + json.dumps(data, indent=1) + ";")
 
 
