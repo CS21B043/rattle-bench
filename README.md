@@ -61,7 +61,7 @@ The full tables, every configuration and the raw timings are in that run's `all-
 
 Anthropic publishes no compiler binary. [This repository's release](https://github.com/CS21B043/rattle-bench/releases/tag/rattle-3237c1496) has one for x86-64 Linux, built from commit `3237c1496` by the **Build Rattle** workflow in one free GitHub-hosted run (3 h 59 min on 4 vCPUs and 15 GiB). The bootstrap's last two stages matched byte for byte.
 
-**It is reproducible.** It is byte-identical to the compiler in [Decryptu/rattle-prebuilt](https://github.com/Decryptu/rattle-prebuilt/releases/tag/build-3237c1496), an independent build of the same commit published earlier by Decryptu, and to the other independent bootstraps reported in [anthropics/rattle#13](https://github.com/anthropics/rattle/issues/13):
+**It is reproducible.** It is byte-identical to the compiler in [Decryptu/rattle-prebuilt](https://github.com/Decryptu/rattle-prebuilt/releases/tag/build-3237c1496), an independent build of the same commit published earlier by Decryptu, and to the compilers from at least five more independent bootstraps on other machines, listed in [setup-rattle's README](https://github.com/CS21B043/setup-rattle#readme), several of them in [anthropics/rattle#13](https://github.com/anthropics/rattle/issues/13):
 
 ```
 f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  rattle
