@@ -140,14 +140,15 @@ if (c && rust) {
 }
 if (D.bounds && D.bounds.length) {
   const most = D.bounds[D.bounds.length - 1], least = D.bounds[0];
+  const byDefault = least.factor < 1.05 ? "nothing measurable by default" : `${least.factor.toFixed(1)}× by default`;
   notes.push(`Rust's bounds checks cost ${most.factor.toFixed(1)}× in the reordered loop with CPU-specific flags,` +
-             ` ${least.factor.toFixed(1)}× by default.`);
+             ` ${byDefault}.`);
 }
 if (D.overflow) {
   const o = D.overflow, fmtx = x => x.toFixed(1) + "×";
   notes.push(`Rattle checks every addition and multiplication for overflow, and Rust's release builds don't.` +
              ` In the reordered loop those checks cost Rattle ${fmtx(o.checked_ms / o.wrapping_ms)};` +
-             ` without them it takes ${fmtx(o.wrapping_ms / o.rust_ms)} Rust's time.`);
+             ` without them it takes ${fmtx(o.wrapping_ms / o.rust_ms)} the time of Rust's fastest build.`);
 }
 let ny = Y1 + 160;
 notes.forEach(s => {

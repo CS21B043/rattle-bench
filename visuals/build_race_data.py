@@ -61,9 +61,10 @@ def main():
         """Rattle is the subject of the video: mark its lane."""
         return by_speed([dict(l, focus=True) if l["language"] == "Rattle" else l for l in lanes])
 
-    # Both acts run on one core, so Rattle (which has no threaded port yet) is compared fairly.
     textbook = focus([lane(best(entries, n, lang, "tworow", False), lang, "two-row DP · 1 core") for lang in langs])
     best_algo = focus([lane(best(entries, n, lang, "optimized", False), lang, "bit-parallel · 1 core") for lang in langs])
+    all_cores = focus([lane(best(entries, n, lang, "optimized", True), lang, f"bit-parallel · {cores} {unit}")
+                       for lang in langs])
 
     count = n
     data = {
@@ -72,9 +73,14 @@ def main():
         "checksum": min(checksums[n]),
         "cpu": cpu_name(machine.get("cpu", "unknown CPU")),
         "cores": cores,
+        "unit": unit,
         "acts": [
-            {"title": "Textbook algorithm", "subtitle": "Two-row dynamic programming, one core", "lanes": textbook},
-            {"title": "Best algorithm", "subtitle": "Bit-parallel (Myers), one core", "lanes": best_algo},
+            {"title": "Textbook algorithm", "subtitle": "Two-row dynamic programming, one core", "lanes": textbook,
+             "phrase": "with the textbook algorithm on one core"},
+            {"title": "Best algorithm", "subtitle": "Bit-parallel (Myers), one core", "lanes": best_algo,
+             "phrase": "with the best algorithm on one core"},
+            {"title": "All cores", "subtitle": f"Bit-parallel, on all {cores} {unit}", "lanes": all_cores,
+             "phrase": "on all cores"},
         ],
     }
     print("window.RACE_DATA = " + json.dumps(data, indent=1) + ";")

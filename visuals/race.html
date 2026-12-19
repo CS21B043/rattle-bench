@@ -163,22 +163,22 @@ function drawEnd(tEnd) {
   const a = ease(tEnd / 0.5);
   ctx.globalAlpha = a;
   const last = D.acts[D.acts.length - 1], r = find(last.lanes, "Rattle");
-  text("Rattle, on one core:", 80, 470, 72, 800, ink.primary);
+  text(`Rattle, on all ${D.cores} ${D.unit}:`, 80, 470, 72, 800, ink.primary);
   if (r) {
     const v = versus(r, last.lanes);
     text(v + ".", 80, 556, 72, 800, color.Rattle);
     const parts = D.acts.map(act => {
       const x = find(act.lanes, "Rattle");
-      return x ? `${versus(x, act.lanes)} with the ${act.title.toLowerCase()}` : null;
+      return x ? `${versus(x, act.lanes)} ${act.phrase}` : null;
     }).filter(Boolean);
-    wrap(`Anthropic's new verified language: ${parts.join(", and ")}.`,
+    wrap(`Anthropic's new verified language: ${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}.`,
          80, 660, 30, 400, ink.secondary, W - 160, 42);
   }
   text("Same task, same machine, same answer", 80, 820, 28, 600, ink.primary);
   text(`(sum of all ${D.pairs} distances: ${D.checksum.toLocaleString("en-US")})`, 80, 862, 24, 400, ink.secondary);
   ctx.fillStyle = color.Rattle;
   ctx.beginPath(); ctx.arc(92, 974, 9, 0, 2 * Math.PI); ctx.fill();
-  wrap("A research preview, released 17 Dec 2026. No multithreaded Rattle version, so this race is on one core.",
+  wrap("A research preview, released 17 Dec 2026. Its speed varies by CPU: on an AMD EPYC runner, its textbook time was 1.12× Rust's.",
        116, 984, 26, 400, ink.primary, W - 196, 38);
   text("Code, rules and raw data", 80, 1130, 26, 400, ink.secondary);
   text("github.com/CS21B043/rattle-bench", 80, 1176, 34, 700, ink.primary);
