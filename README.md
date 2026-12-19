@@ -2,7 +2,7 @@
 
 Independent, reproducible benchmarks of [Rattle](https://github.com/anthropics/rattle), Anthropic's verified, Rust-like systems language, against C, Rust, Java and Python on classic CS kernels. Every number below comes from one GitHub Actions run that anyone can repeat.
 
-> **Unofficial.** This project is not affiliated with, sponsored by or endorsed by Anthropic. Rattle is a research preview that Anthropic does not maintain; see its README for what it does and does not guarantee.
+> **Unofficial, personal project.** It is not affiliated with, sponsored by or endorsed by Anthropic. Rattle is a research preview that Anthropic does not maintain; see its README for what it does and does not guarantee.
 
 ![Matrix multiplication: what each level of effort buys](docs/matmul-levels.png)
 
@@ -12,17 +12,17 @@ From [one run](https://github.com/CS21B043/rattle-bench/actions/runs/50411098686
 
 The Rattle programs are written in its Rust dialect. Upstream's `rattle_binary` rule proved them memory safe and compiled them at `-O3` in 10 minutes, standard library included. Like Rust, the dialect still checks indices and overflow at run time.
 
-**Rattle and Rust, one core** (median of per-process best times):
+**Rattle and Rust, one core.** Each cell is the range of the best time in each of three separate processes. The ratio compares their medians.
 
 | Kernel | Rattle | Rust | Rattle's time vs Rust's |
 |---|--:|--:|--:|
-| Levenshtein, bit-parallel (Myers), 200 strings | 86.6 ms | 74.3 ms | 1.17× |
-| Levenshtein, textbook two-row, 200 strings | 2.76 s | 2.47 s | 1.12× |
-| Matrix multiplication, naive, 256×256 | 15.2 ms | 12.6 ms | 1.21× |
-| Matrix multiplication, naive, 1024×1024 | 2.41 s | 2.47 s | 0.98×, narrowly the fastest naive loop of any language |
-| Matrix multiplication, reordered, 256×256 | 9.6 ms | 2.6 ms | 3.75× |
+| Levenshtein, bit-parallel (Myers), 200 strings | 86.5–86.8 ms | 74.3 ms | 1.17× |
+| Levenshtein, textbook two-row, 200 strings | 2.75–2.76 s | 2.47 s | 1.12× |
+| Matrix multiplication, naive, 256×256 | 14.7–15.5 ms | 12.5–12.8 ms | 1.21× |
+| Matrix multiplication, naive, 1024×1024 | 2.40–2.50 s | 2.45–2.50 s | a tie (the ranges overlap) |
+| Matrix multiplication, reordered, 256×256 | 9.2–9.7 ms | 2.57–2.65 ms | 3.75× |
 
-On scalar code, a compiler that also proves memory safety lands within about 20% of Rust. The reordered loop is the one that C and Rust turn into SIMD, and there Rattle is several times behind. Optimized and multithreaded Rattle ports are next.
+Rattle kept its run-time index and overflow checks on, as Rust did. On the four rows with plain scalar inner loops, it takes between the same time as Rust and 1.21× as long, on this runner. The reordered loop is one that the C and Rust compilers auto-vectorize, and there Rattle takes 3.75× as long. That is probably a limit of today's research-preview compiler, not of the language; I haven't inspected its machine code. Optimized and multithreaded Rattle ports are next.
 
 **Best of each language at matrix multiplication, 256×256** (billions of multiply-adds per second):
 
@@ -43,7 +43,7 @@ The full tables, every configuration and the raw timings are in that run's `all-
 
 Anthropic publishes no compiler binary. [This repository's release](https://github.com/CS21B043/rattle-bench/releases/tag/rattle-3237c1496) has one for x86-64 Linux, built from commit `3237c1496` by the **Build Rattle** workflow in one free GitHub-hosted run (3 h 59 min on 4 vCPUs and 15 GiB). The bootstrap's last two stages matched byte for byte.
 
-**It is reproducible.** The compiler in an [independent build](https://github.com/Decryptu/rattle-prebuilt/releases/tag/build-3237c1496) of the same commit, made on another machine, is the same file, byte for byte:
+**It is reproducible.** It is byte-identical to the compiler in [Decryptu/rattle-prebuilt](https://github.com/Decryptu/rattle-prebuilt/releases/tag/build-3237c1496), an independent build of the same commit published earlier by Decryptu:
 
 ```
 f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  rattle
