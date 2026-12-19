@@ -54,7 +54,9 @@ jobs:
             for b in rattle rust rust-native c-clang; do
               "$PERF" record -q -o "out/$b.perf.data" "out/$b-matmul" reordered 1024 3 >/dev/null || continue
               "$PERF" report -i "out/$b.perf.data" --stdio --sort symbol 2>/dev/null | head -40 > "out/$b.perf-report.txt" || true
-              "$PERF" annotate -i "out/$b.perf.data" --stdio 2>/dev/null | head -400 > "out/$b.perf-annotate.txt" || true
+              "$PERF" annotate -i "out/$b.perf.data" --stdio 2>/dev/null > "out/$b.perf-annotate.txt" || true
+              # The hottest instructions, wherever they are in a long (inlined) function.
+              grep -E '^ +[0-9]+\.[0-9]+ +:' "out/$b.perf-annotate.txt" | sort -rn | head -40 > "out/$b.hot.txt" || true
             done
           fi
       - name: Disassemble

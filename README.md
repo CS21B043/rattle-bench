@@ -35,7 +35,7 @@ Rattle kept its run-time index and overflow checks on, as Rust did. On the four 
 | Python | 0.011 | 0.012 | 0.032 | 0.073 |
 | Rattle | 1.11 | 1.7 | | |
 
-Rust's reordered loop pays for its bounds checks: 2.9× with `-C target-cpu=native`, where the checks block SIMD, and 1.1× in a default build.
+Rust's reordered loop pays for its bounds checks: 2.9× with `-C target-cpu=native` and 1.1× in a default build. (The checked loop is still vectorized, so the checks don't simply block SIMD; I haven't traced the cause.)
 
 The full tables, every configuration and the raw timings are in that run's `all-results` artifact. [`matmul/SPEC.md`](matmul/SPEC.md) and [`levenshtein/SPEC.md`](levenshtein/SPEC.md) give the rules: the same inputs from the same generator in every language, a warm-up of at least a second, and an "optimized" version per language that may use anything in its standard toolchain.
 

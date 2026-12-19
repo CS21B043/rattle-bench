@@ -140,8 +140,8 @@ if (c && rust) {
 }
 if (D.bounds && D.bounds.length) {
   const most = D.bounds[D.bounds.length - 1], least = D.bounds[0];
-  notes.push(`Rust's bounds checks cost ${most.factor.toFixed(1)}× in the reordered loop with CPU-specific flags` +
-             ` (they block SIMD), ${least.factor.toFixed(1)}× by default.`);
+  notes.push(`Rust's bounds checks cost ${most.factor.toFixed(1)}× in the reordered loop with CPU-specific flags,` +
+             ` ${least.factor.toFixed(1)}× by default.`);
 }
 const rattle = lang("Rattle");
 if (rattle && rust && rattle.levels[0] && rattle.levels[1] && rust.levels[0] && rust.levels[1]) {
