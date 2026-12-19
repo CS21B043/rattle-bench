@@ -5,7 +5,8 @@
 #
 # RATTLE_SRC is a checkout of github.com/anthropics/rattle (the whole repository: its Bazel module
 # reads ../x86-model). RATTLE_BIN is a compiler that scripts/build-rattle.sh built. The programs
-# are written to OUTDIR as rattle-matmul and rattle-levenshtein.
+# are written to OUTDIR as rattle-matmul and rattle-levenshtein. BENCHES picks others: a name with
+# no benchmark folder is read from experiments/NAME/main.rt.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -18,12 +19,14 @@ ws=$src/rattle
 mkdir -p "$ws/build"
 install -m 755 "$bin" "$ws/build/rattle"   # where //:bootstrapped expects the compiler
 
-benches="matmul levenshtein"
+benches=${BENCHES:-matmul levenshtein}
 for bench in $benches; do
   pkg=$ws/bench/$bench
   rm -rf "$pkg"
   mkdir -p "$pkg/src"
-  cp "$here/$bench/rattle/rust-dialect/src/main.rt" "$pkg/src/main.rt"
+  source=$here/$bench/rattle/rust-dialect/src/main.rt
+  [ -f "$source" ] || source=$here/experiments/$bench/main.rt
+  cp "$source" "$pkg/src/main.rt"
   cat > "$pkg/BUILD.bazel" <<BUILD
 load("//bazel:rules.bzl", "rattle_binary")
 

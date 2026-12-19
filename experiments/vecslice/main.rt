@@ -1,0 +1,340 @@
+// Experiment: does passing `&Vec<i32>` instead of slices slow the reordered loop down?
+//
+// A copy of matmul/rattle/rust-dialect/src/main.rt (the benchmark program, which stays unchanged)
+// with two more variants: `reordered-slices` and `reordered-slices-wrapping` are `reordered` and
+// `reordered-wrapping` with `&[i32]` and `&mut [i32]` parameters, called from the same `run`, so
+// all four loops are compiled into one program.
+//
+// What follows is the benchmark program's own header.
+//
+// Matrix multiplication benchmark in Rattle's Rust dialect. See ../../matmul/SPEC.md.
+//
+// The Rust dialect needs no contracts or proofs. Like Rust, it checks indices at run time, and
+// unlike Rust's release builds it also checks arithmetic for overflow; a failed check panics.
+// Rattle still proves the program memory safe.
+//
+// `optimized` is safe code, with no `unsafe`: B is packed into panels of 16 columns, a 4x16 block
+// of C is kept in eight 8-lane vectors (`Simd<i32, 8>`, as separate variables so that they stay in
+// registers), and C's rows are split over THREADS threads with `thread::join`.
+
+#![dialect(Rust)]
+
+use std::simd::prelude::*;
+use std::time::Instant;
+
+const MR: usize = 4; // rows of C per micro-kernel
+const NR: usize = 16; // columns of C per micro-kernel: two 8-lane vectors
+const KC: usize = 256; // depth of a block, so the slices of A and of a B panel stay in cache
+
+fn next_value(seed: &mut u64) -> i32 {
+    *seed = (*seed * 1103515245 + 12345) % 2147483648;
+    ((*seed >> 16) % 1000) as i32
+}
+
+fn naive(a: &Vec<i32>, b: &Vec<i32>, c: &mut Vec<i32>, n: usize) {
+    for i in 0..n {
+        for j in 0..n {
+            let mut sum = 0i32;
+            for k in 0..n {
+                sum += a[i * n + k] * b[k * n + j];
+            }
+            c[i * n + j] = sum;
+        }
+    }
+}
+
+fn reordered(a: &Vec<i32>, b: &Vec<i32>, c: &mut Vec<i32>, n: usize) {
+    for i in 0..n * n {
+        c[i] = 0;
+    }
+    for i in 0..n {
+        for k in 0..n {
+            let x = a[i * n + k];
+            for j in 0..n {
+                c[i * n + j] += x * b[k * n + j];
+            }
+        }
+    }
+}
+
+// The `-wrapping` variants are `naive` and `reordered` without overflow checks: every addition
+// and multiplication wraps, as in Rust's release builds. Index checks stay on.
+fn naive_wrapping(a: &Vec<i32>, b: &Vec<i32>, c: &mut Vec<i32>, n: usize) {
+    for i in 0..n {
+        for j in 0..n {
+            let mut sum = 0i32;
+            for k in 0..n {
+                sum = sum.wrapping_add(a[i.wrapping_mul(n).wrapping_add(k)].wrapping_mul(b[k.wrapping_mul(n).wrapping_add(j)]));
+            }
+            c[i.wrapping_mul(n).wrapping_add(j)] = sum;
+        }
+    }
+}
+
+fn reordered_wrapping(a: &Vec<i32>, b: &Vec<i32>, c: &mut Vec<i32>, n: usize) {
+    for i in 0..n * n {
+        c[i] = 0;
+    }
+    for i in 0..n {
+        for k in 0..n {
+            let x = a[i.wrapping_mul(n).wrapping_add(k)];
+            for j in 0..n {
+                let at = i.wrapping_mul(n).wrapping_add(j);
+                c[at] = c[at].wrapping_add(x.wrapping_mul(b[k.wrapping_mul(n).wrapping_add(j)]));
+            }
+        }
+    }
+}
+
+// The same two loops as `reordered` and `reordered_wrapping`, over slices instead of `&Vec`.
+fn reordered_slices(a: &[i32], b: &[i32], c: &mut [i32], n: usize) {
+    for i in 0..n * n {
+        c[i] = 0;
+    }
+    for i in 0..n {
+        for k in 0..n {
+            let x = a[i * n + k];
+            for j in 0..n {
+                c[i * n + j] += x * b[k * n + j];
+            }
+        }
+    }
+}
+
+fn reordered_slices_wrapping(a: &[i32], b: &[i32], c: &mut [i32], n: usize) {
+    for i in 0..n * n {
+        c[i] = 0;
+    }
+    for i in 0..n {
+        for k in 0..n {
+            let x = a[i.wrapping_mul(n).wrapping_add(k)];
+            for j in 0..n {
+                let at = i.wrapping_mul(n).wrapping_add(j);
+                c[at] = c[at].wrapping_add(x.wrapping_mul(b[k.wrapping_mul(n).wrapping_add(j)]));
+            }
+        }
+    }
+}
+
+// packed[(p * n + k) * NR + j] = b[k * n + p * NR + j]: panel p holds 16 columns of B, row by row.
+fn pack(b: &Vec<i32>, packed: &mut Vec<i32>, n: usize) {
+    let panels = n / NR;
+    for p in 0..panels {
+        for k in 0..n {
+            for j in 0..NR {
+                packed[(p * n + k) * NR + j] = b[k * n + p * NR + j];
+            }
+        }
+    }
+}
+
+// C[0..4)[0..16) += A[0..4)[0..kc) * P[0..kc)[0..16), where a0..a3 are the four rows of A, `panel`
+// holds kc rows of 16 columns of B, and C's rows start at c[0], c[n], c[2n] and c[3n]. The eight
+// accumulators are separate variables, so that they stay in registers.
+fn micro(a0: &[i32], a1: &[i32], a2: &[i32], a3: &[i32], panel: &[i32], c: &mut [i32], n: usize) {
+    let kc = a0.len();
+    let mut c00 = Simd::<i32, 8>::from_slice(&c[0..8]);
+    let mut c01 = Simd::<i32, 8>::from_slice(&c[8..16]);
+    let mut c10 = Simd::<i32, 8>::from_slice(&c[n..n + 8]);
+    let mut c11 = Simd::<i32, 8>::from_slice(&c[n + 8..n + 16]);
+    let mut c20 = Simd::<i32, 8>::from_slice(&c[2 * n..2 * n + 8]);
+    let mut c21 = Simd::<i32, 8>::from_slice(&c[2 * n + 8..2 * n + 16]);
+    let mut c30 = Simd::<i32, 8>::from_slice(&c[3 * n..3 * n + 8]);
+    let mut c31 = Simd::<i32, 8>::from_slice(&c[3 * n + 8..3 * n + 16]);
+    for k in 0..kc {
+        let at = k.wrapping_mul(NR);
+        let b0 = Simd::<i32, 8>::from_slice(&panel[at..at.wrapping_add(8)]);
+        let b1 = Simd::<i32, 8>::from_slice(&panel[at.wrapping_add(8)..at.wrapping_add(16)]);
+        let x = Simd::<i32, 8>::splat(a0[k]);
+        c00 += x * b0;
+        c01 += x * b1;
+        let x = Simd::<i32, 8>::splat(a1[k]);
+        c10 += x * b0;
+        c11 += x * b1;
+        let x = Simd::<i32, 8>::splat(a2[k]);
+        c20 += x * b0;
+        c21 += x * b1;
+        let x = Simd::<i32, 8>::splat(a3[k]);
+        c30 += x * b0;
+        c31 += x * b1;
+    }
+    c00.copy_to_slice(&mut c[0..8]);
+    c01.copy_to_slice(&mut c[8..16]);
+    c10.copy_to_slice(&mut c[n..n + 8]);
+    c11.copy_to_slice(&mut c[n + 8..n + 16]);
+    c20.copy_to_slice(&mut c[2 * n..2 * n + 8]);
+    c21.copy_to_slice(&mut c[2 * n + 8..2 * n + 16]);
+    c30.copy_to_slice(&mut c[3 * n..3 * n + 8]);
+    c31.copy_to_slice(&mut c[3 * n + 8..3 * n + 16]);
+}
+
+// C's rows `first..first + rows` (all of `c`, which starts at row `first`) += A * B, for the
+// columns that fill whole panels.
+fn block(a: &[i32], packed: &[i32], c: &mut [i32], n: usize, first: usize, rows: usize) {
+    let panels = n / NR;
+    let mut kb = 0;
+    while kb < n {
+        let kc = if n - kb < KC { n - kb } else { KC };
+        for p in 0..panels {
+            let start = (p * n + kb) * NR;
+            let panel = &packed[start..start + kc * NR];
+            let mut i = 0;
+            while i + MR <= rows {
+                let row = (first + i) * n + kb;
+                let a0 = &a[row..row + kc];
+                let a1 = &a[row + n..row + n + kc];
+                let a2 = &a[row + 2 * n..row + 2 * n + kc];
+                let a3 = &a[row + 3 * n..row + 3 * n + kc];
+                let at = i * n + p * NR;
+                micro(a0, a1, a2, a3, panel, &mut c[at..at + 3 * n + NR], n);
+                i += MR;
+            }
+        }
+        kb += KC;
+    }
+}
+
+// C's row blocks `first..end` (all of `c`, which starts at block `first`), on `threads` threads:
+// halves go to `thread::join`, as in upstream's examples/chunks, so the calls nest only as deep as
+// the logarithm of the thread count.
+fn split(a: &[i32], packed: &[i32], c: &mut [i32], n: usize, first: usize, end: usize, threads: usize) {
+    if threads <= 1 || end - first <= 1 {
+        block(a, packed, c, n, first * MR, (end - first) * MR);
+        return;
+    }
+    let left = threads / 2;
+    let middle = first + (end - first) * left / threads;
+    let (front, back) = c.split_at_mut((middle - first) * MR * n);
+    std::thread::join(
+        move || split(a, packed, front, n, first, middle, left),
+        move || split(a, packed, back, n, middle, end, threads - left),
+    );
+}
+
+fn optimized(a: &Vec<i32>, b: &Vec<i32>, c: &mut Vec<i32>, n: usize, packed: &mut Vec<i32>, threads: usize) {
+    for i in 0..n * n {
+        c[i] = 0;
+    }
+    pack(b, packed, n);
+    let full_rows = n - n % MR;
+    let full_cols = (n / NR) * NR;
+    let blocks = full_rows / MR;
+    {
+        let (rows, _) = c.as_mut_slice().split_at_mut(full_rows * n);
+        split(a.as_slice(), packed.as_slice(), rows, n, 0, blocks, threads);
+    }
+    // Edges that don't fill a micro-kernel, if N isn't a multiple of 16 or of 4.
+    for i in 0..n {
+        let from = if i < full_rows { full_cols } else { 0 };
+        for j in from..n {
+            let mut sum = 0i32;
+            for k in 0..n {
+                sum += a[i * n + k] * b[k * n + j];
+            }
+            c[i * n + j] = sum;
+        }
+    }
+}
+
+fn run(variant: &str, a: &Vec<i32>, b: &Vec<i32>, c: &mut Vec<i32>, n: usize, packed: &mut Vec<i32>, threads: usize) {
+    if variant == "naive" {
+        naive(a, b, c, n);
+    } else if variant == "reordered" {
+        reordered(a, b, c, n);
+    } else if variant == "naive-wrapping" {
+        naive_wrapping(a, b, c, n);
+    } else if variant == "reordered-wrapping" {
+        reordered_wrapping(a, b, c, n);
+    } else if variant == "reordered-slices" {
+        reordered_slices(a.as_slice(), b.as_slice(), c.as_mut_slice(), n);
+    } else if variant == "reordered-slices-wrapping" {
+        reordered_slices_wrapping(a.as_slice(), b.as_slice(), c.as_mut_slice(), n);
+    } else {
+        optimized(a, b, c, n, packed, threads);
+    }
+}
+
+// THREADS from the environment for `optimized`, else every core.
+fn thread_count(variant: &str) -> usize {
+    if variant != "optimized" {
+        return 1;
+    }
+    match std::env::var("THREADS") {
+        Ok(text) => match text.parse::<usize>() {
+            Ok(t) if t >= 1 => t,
+            _ => 1,
+        },
+        Err(_) => match std::thread::available_parallelism() {
+            Ok(p) => p.get(),
+            Err(_) => 1,
+        },
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    assert!(args.len() == 4, "usage: vecslice naive|reordered|naive-wrapping|reordered-wrapping|reordered-slices|reordered-slices-wrapping|optimized N REPS");
+    let variant = args[1].as_str();
+    assert!(
+        variant == "naive"
+            || variant == "reordered"
+            || variant == "naive-wrapping"
+            || variant == "reordered-wrapping"
+            || variant == "reordered-slices"
+            || variant == "reordered-slices-wrapping"
+            || variant == "optimized",
+        "unknown variant"
+    );
+    let n: usize = args[2].parse().unwrap();
+    let reps: usize = args[3].parse().unwrap();
+    assert!(n >= 1 && n <= 2048 && reps >= 1, "need 1 <= N <= 2048 and REPS >= 1");
+
+    let mut seed = 42u64;
+    let mut a: Vec<i32> = Vec::new();
+    let mut b: Vec<i32> = Vec::new();
+    let mut c: Vec<i32> = Vec::new();
+    for _ in 0..n * n {
+        a.push(next_value(&mut seed));
+    }
+    for _ in 0..n * n {
+        b.push(next_value(&mut seed));
+    }
+    let mut packed: Vec<i32> = Vec::new();
+    for _ in 0..n * n {
+        c.push(0);
+        packed.push(0);
+    }
+    let threads = thread_count(variant);
+
+    // Warm-up: repeat for at least one second, so caches and clocks are settled.
+    let warm = Instant::now();
+    run(variant, &a, &b, &mut c, n, &mut packed, threads);
+    while warm.elapsed().as_secs_f64() < 1.0 {
+        run(variant, &a, &b, &mut c, n, &mut packed, threads);
+    }
+    let mut times: Vec<f64> = Vec::new();
+    for _ in 0..reps {
+        let start = Instant::now();
+        run(variant, &a, &b, &mut c, n, &mut packed, threads);
+        times.push(start.elapsed().as_secs_f64() * 1000.0);
+    }
+
+    let mut checksum: i64 = 0;
+    for i in 0..n * n {
+        checksum += c[i] as i64;
+    }
+
+    // Insertion sort, to depend on as little of the library as possible.
+    for i in 1..times.len() {
+        let mut j = i;
+        while j > 0 && times[j - 1] > times[j] {
+            times.swap(j - 1, j);
+            j -= 1;
+        }
+    }
+    let median = if reps % 2 == 1 { times[reps / 2] } else { (times[reps / 2 - 1] + times[reps / 2]) / 2.0 };
+    println!(
+        "RESULT lang=rattle-vecslice variant={} n={} reps={} threads={} min_ms={:.3} median_ms={:.3} checksum={}",
+        variant, n, reps, threads, times[0], median, checksum
+    );
+}
