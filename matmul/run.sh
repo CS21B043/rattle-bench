@@ -73,14 +73,14 @@ if command -v rustc >/dev/null; then
   # Release builds don't check arithmetic for overflow; Rattle's Rust dialect does. This build
   # turns Rust's checks on, to measure what they cost in the reordered loop.
   rustc -C opt-level=3 -C overflow-checks=on -o build/rust-overflow-checks rust/matmul.rs &&
-    add rust-overflow-checks "$SIZES" "reordered" build/rust-overflow-checks
+    add rust-overflow-checks "$SIZES" "naive reordered" build/rust-overflow-checks
 fi
 if javac -version >/dev/null 2>&1; then
   javac --add-modules jdk.incubator.vector -d build/java java/MatMul.java 2>/dev/null &&
     add java "$SIZES" "$compiled" "java --add-modules jdk.incubator.vector -cp build/java MatMul"
 fi
 if [ -n "${RATTLE_MATMUL:-}" ]; then
-  add "${RATTLE_LABEL:-rattle}" "$SIZES" "${RATTLE_VARIANTS:-naive reordered reordered-wrapping optimized}" "$RATTLE_MATMUL"
+  add "${RATTLE_LABEL:-rattle}" "$SIZES" "${RATTLE_VARIANTS:-naive reordered naive-wrapping reordered-wrapping optimized}" "$RATTLE_MATMUL"
 fi
 if command -v python3 >/dev/null; then
   add python "$PY_SIZES" "naive reordered optimized" "python3 python/matmul.py"

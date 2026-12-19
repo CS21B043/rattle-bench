@@ -45,12 +45,16 @@ fi
 if command -v rustc >/dev/null; then
   rustc -C opt-level=3 -o build/rust rust/lev.rs && add rust "$SIZES" "$all" build/rust
   rustc -C opt-level=3 -C target-cpu=native -o build/rust-native rust/lev.rs && add rust-native "$SIZES" "$all" build/rust-native
+  # Release builds don't check arithmetic for overflow; Rattle's Rust dialect does. This build
+  # turns Rust's checks on, to measure what they cost.
+  rustc -C opt-level=3 -C overflow-checks=on -o build/rust-overflow-checks rust/lev.rs &&
+    add rust-overflow-checks "$SIZES" "naive tworow" build/rust-overflow-checks
 fi
 if javac -version >/dev/null 2>&1; then
   javac -d build/java java/Lev.java && add java "$SIZES" "$all" "java -cp build/java Lev"
 fi
 if [ -n "${RATTLE_LEV:-}" ]; then
-  add "${RATTLE_LABEL:-rattle}" "$SIZES" "${RATTLE_VARIANTS:-naive tworow optimized}" "$RATTLE_LEV"
+  add "${RATTLE_LABEL:-rattle}" "$SIZES" "${RATTLE_VARIANTS:-naive tworow naive-wrapping tworow-wrapping optimized}" "$RATTLE_LEV"
 fi
 if command -v python3 >/dev/null; then
   add python "$PY_SIZES" "naive tworow" "python3 python/lev.py"

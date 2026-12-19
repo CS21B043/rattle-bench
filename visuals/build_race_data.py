@@ -18,7 +18,7 @@ ORDER = ["C", "Rust", "Java", "Python", "Rattle"]  # the order of the palette sl
 
 def best(entries, n, language, variant, multi):
     pick = [e for e in entries if e["n"] == n and e["language"] == language and e["variant"] == variant
-            and (e["threads"] > 1) == multi]
+            and (e["threads"] > 1) == multi and "overflow-checks" not in e["lang"]]
     return min(pick, key=lambda e: e["ms"]) if pick else None
 
 

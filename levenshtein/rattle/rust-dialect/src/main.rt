@@ -65,6 +65,60 @@ fn tworow(a: &Vec<u8>, b: &Vec<u8>) -> usize {
     prev[n]
 }
 
+// The `-wrapping` variants are `naive` and `tworow` without overflow checks: every addition,
+// subtraction and multiplication wraps, as in Rust's release builds. Index checks stay on.
+fn naive_wrapping(a: &Vec<u8>, b: &Vec<u8>) -> usize {
+    let m = a.len();
+    let n = b.len();
+    let w = n.wrapping_add(1);
+    let mut d: Vec<usize> = Vec::new();
+    for _ in 0..(m + 1) * w {
+        d.push(0);
+    }
+    for i in 0..m + 1 {
+        d[i.wrapping_mul(w)] = i;
+    }
+    for j in 0..n + 1 {
+        d[j] = j;
+    }
+    for i in 1..m + 1 {
+        let row = i.wrapping_mul(w);
+        let up = row.wrapping_sub(w);
+        for j in 1..n + 1 {
+            let cost = if a[i.wrapping_sub(1)] != b[j.wrapping_sub(1)] { 1 } else { 0 };
+            d[row.wrapping_add(j)] = min3(
+                d[up.wrapping_add(j)].wrapping_add(1),
+                d[row.wrapping_add(j).wrapping_sub(1)].wrapping_add(1),
+                d[up.wrapping_add(j).wrapping_sub(1)].wrapping_add(cost),
+            );
+        }
+    }
+    d[m.wrapping_mul(w).wrapping_add(n)]
+}
+
+fn tworow_wrapping(a: &Vec<u8>, b: &Vec<u8>) -> usize {
+    let n = b.len();
+    let mut prev: Vec<usize> = Vec::new();
+    let mut cur: Vec<usize> = Vec::new();
+    for j in 0..n + 1 {
+        prev.push(j);
+        cur.push(0);
+    }
+    for i in 1..a.len() + 1 {
+        cur[0] = i;
+        let ai = a[i.wrapping_sub(1)];
+        for j in 1..n + 1 {
+            let jm = j.wrapping_sub(1);
+            let cost = if ai != b[jm] { 1 } else { 0 };
+            cur[j] = min3(prev[j].wrapping_add(1), cur[jm].wrapping_add(1), prev[jm].wrapping_add(cost));
+        }
+        for j in 0..n + 1 {
+            prev[j] = cur[j];
+        }
+    }
+    prev[n]
+}
+
 // peq[w * 4 + c]: where letter c occurs in word w of the pattern.
 fn build_peq(s: &Vec<u8>) -> Vec<u64> {
     let words = (s.len() + 63) / 64;
@@ -167,8 +221,16 @@ fn run(variant: &str, strs: &Vec<Vec<u8>>, threads: usize) -> u64 {
     let mut sum = 0u64;
     for i in 0..count {
         for j in i + 1..count {
-            let d = if variant == "naive" { naive(&strs[i], &strs[j]) } else { tworow(&strs[i], &strs[j]) };
-            sum += d as u64;
+            let d = if variant == "naive" {
+                naive(&strs[i], &strs[j])
+            } else if variant == "tworow" {
+                tworow(&strs[i], &strs[j])
+            } else if variant == "naive-wrapping" {
+                naive_wrapping(&strs[i], &strs[j])
+            } else {
+                tworow_wrapping(&strs[i], &strs[j])
+            };
+            sum = sum.wrapping_add(d as u64);
         }
     }
     sum
@@ -193,9 +255,16 @@ fn thread_count(variant: &str) -> usize {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    assert!(args.len() == 4, "usage: lev naive|tworow|optimized N REPS");
+    assert!(args.len() == 4, "usage: lev naive|tworow|naive-wrapping|tworow-wrapping|optimized N REPS");
     let variant = args[1].as_str();
-    assert!(variant == "naive" || variant == "tworow" || variant == "optimized", "unknown variant");
+    assert!(
+        variant == "naive"
+            || variant == "tworow"
+            || variant == "naive-wrapping"
+            || variant == "tworow-wrapping"
+            || variant == "optimized",
+        "unknown variant"
+    );
     let count: usize = args[2].parse().unwrap();
     let reps: usize = args[3].parse().unwrap();
     assert!(count >= 2 && reps >= 1, "need N >= 2 and REPS >= 1");
