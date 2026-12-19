@@ -1,0 +1,4 @@
+"""A program of your own, outside Rattle's repository. CI points this at setup-rattle's sources with
+--override_module=rattle=$RATTLE_WORKSPACE."""
+
+bazel_dep(name = "rattle")

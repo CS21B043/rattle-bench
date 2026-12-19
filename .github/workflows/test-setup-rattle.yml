@@ -1,0 +1,29 @@
+# Tests setup-rattle: installs the compiler, then proves and runs a program outside Rattle's repository.
+name: Test setup-rattle
+
+on:
+  workflow_dispatch:
+  push:
+    paths: [setup-rattle/**, .github/workflows/test-setup-rattle.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./setup-rattle
+        id: rattle
+      - name: Prove, build and run a program
+        working-directory: setup-rattle/example
+        run: |
+          rattle --version || true
+          start=$(date +%s)
+          bazel build --override_module=rattle="$RATTLE_WORKSPACE" //:hello
+          echo "proved and built in $(( $(date +%s) - start )) s"
+          out=$(bazel cquery --override_module=rattle="$RATTLE_WORKSPACE" --output=files //:hello 2>/dev/null)
+          "./$out" | tee output.txt
+          grep -q "= 5050" output.txt
