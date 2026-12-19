@@ -1,28 +1,61 @@
 # rattle-bench
 
-Independent, reproducible benchmarks of [Rattle](https://github.com/anthropics/rattle), Anthropic's verified, Rust-like systems language, against C, Rust, Java and Python on classic CS kernels.
+Independent, reproducible benchmarks of [Rattle](https://github.com/anthropics/rattle), Anthropic's verified, Rust-like systems language, against C, Rust, Java and Python on classic CS kernels. Every number below comes from one GitHub Actions run that anyone can repeat.
 
-> **Unofficial.** This project is not affiliated with, sponsored by or endorsed by Anthropic. Rattle is a research preview; see its README for what it does and does not guarantee.
+> **Unofficial.** This project is not affiliated with, sponsored by or endorsed by Anthropic. Rattle is a research preview that Anthropic does not maintain; see its README for what it does and does not guarantee.
 
-## Status
+![Matrix multiplication: what each level of effort buys](docs/matmul-levels.png)
 
-Work in progress. **No results have been published yet.** Every number that appears here will come from a run that anyone can repeat, with the hardware, versions and scripts recorded next to it.
+## First results
 
-1. Build the Rattle compiler from source at a pinned commit: [`scripts/build-rattle.sh`](scripts/build-rattle.sh).
-2. Port the kernels (matrix multiplication first) to Rattle: an unproved Rust-dialect version, a version with proven bounds and no run-time checks, and a version with a functional-correctness proof.
-3. Run every language on the same machine, many times, and report medians.
+From [one run](https://github.com/CS21B043/rattle-bench/actions/runs/50411098686) of the **Benchmark all** workflow on a GitHub-hosted runner: AMD EPYC 9V74, 4 vCPUs, 15.6 GiB, Ubuntu 24.04. gcc 13.3, clang 18.1, rustc 1.100.1, OpenJDK 21, Python 3.12 with NumPy 2.5, and Rattle at commit `3237c1496`. Every language gave the same checksum at every size.
 
-## Building Rattle yourself
+The Rattle programs are written in its Rust dialect. Upstream's `rattle_binary` rule proved them memory safe and compiled them at `-O3` in 10 minutes, standard library included. Like Rust, the dialect still checks indices and overflow at run time.
 
-On x86-64 Linux with AVX2 and 32 GiB of memory:
+**Rattle and Rust, one core** (median of per-process best times):
 
-```sh
-scripts/build-rattle.sh
+| Kernel | Rattle | Rust | Rattle's time vs Rust's |
+|---|--:|--:|--:|
+| Levenshtein, bit-parallel (Myers), 200 strings | 86.6 ms | 74.3 ms | 1.17× |
+| Levenshtein, textbook two-row, 200 strings | 2.76 s | 2.47 s | 1.12× |
+| Matrix multiplication, naive, 256×256 | 15.2 ms | 12.6 ms | 1.21× |
+| Matrix multiplication, naive, 1024×1024 | 2.41 s | 2.47 s | 0.98×, narrowly the fastest naive loop of any language |
+| Matrix multiplication, reordered, 256×256 | 9.6 ms | 2.6 ms | 3.75× |
+
+On scalar code, a compiler that also proves memory safety lands within about 20% of Rust. The reordered loop is the one that C and Rust turn into SIMD, and there Rattle is several times behind. Optimized and multithreaded Rattle ports are next.
+
+**Best of each language at matrix multiplication, 256×256** (billions of multiply-adds per second):
+
+| Language | Naive, 1 core | Reordered, 1 core | Optimized, 1 core | Optimized, 4 vCPUs |
+|---|--:|--:|--:|--:|
+| C | 1.51 | 20.3 | 44.6 | 59.3 |
+| Rust | 1.33 | 6.5 | 44.7 | 59.1 |
+| Java | 1.02 | 2.3 | 35.9 | 48.9 |
+| NumPy | 1.35 (`A @ B`, int32) | | 14.2 | 20.1 |
+| Python | 0.011 | 0.012 | 0.032 | 0.073 |
+| Rattle | 1.11 | 1.7 | | |
+
+Rust's reordered loop pays for its bounds checks: 2.9× with `-C target-cpu=native`, where the checks block SIMD, and 1.1× in a default build.
+
+The full tables, every configuration and the raw timings are in that run's `all-results` artifact. [`matmul/SPEC.md`](matmul/SPEC.md) and [`levenshtein/SPEC.md`](levenshtein/SPEC.md) give the rules: the same inputs from the same generator in every language, a warm-up of at least a second, and an "optimized" version per language that may use anything in its standard toolchain.
+
+## Rattle compiler, prebuilt
+
+Anthropic publishes no compiler binary. [This repository's release](https://github.com/CS21B043/rattle-bench/releases/tag/rattle-3237c1496) has one for x86-64 Linux, built from commit `3237c1496` by the **Build Rattle** workflow in one free GitHub-hosted run (3 h 59 min on 4 vCPUs and 15 GiB). The bootstrap's last two stages matched byte for byte.
+
+**It is reproducible.** The compiler in an [independent build](https://github.com/Decryptu/rattle-prebuilt/releases/tag/build-3237c1496) of the same commit, made on another machine, is the same file, byte for byte:
+
+```
+f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  rattle
 ```
 
-Without such a machine, fork this repository and run the **Build Rattle** workflow from the Actions tab. It splits the bootstrap over up to six chained runs on free GitHub-hosted runners (4 cores, 16 GiB, 6 hours each), and each run goes on from the last.
+If you bootstrap commit `3237c1496` yourself, `sha256sum rattle/build/rattle` should print that hash. It is unofficial and unsigned, so check the hash, or build it yourself as below.
 
-The script pins the upstream commit, runs the stages of upstream's `bootstrap.sh` with upstream's own steps (the last two stages must match byte for byte), and writes the compiler, upstream's `LICENSE` and `NOTICE`, a `BUILD-INFO.txt` and checksums to `dist/`.
+## Repeat it
+
+- **Benchmarks:** fork this repository and run **Benchmark all** from the Actions tab. It downloads the compiler from your latest **Build Rattle** run, or skips Rattle if you set its input to `none`. Locally, `matmul/run.sh` and `levenshtein/run.sh` run the other languages.
+- **Compiler:** on x86-64 Linux with AVX2, run `scripts/build-rattle.sh`. Without such a machine, run the **Build Rattle** workflow. It chains up to six runs on free runners, each going on from the last, though one was enough. The script pins the upstream commit, runs upstream's own bootstrap steps, and packages the compiler with upstream's license and notice files.
+- **Visuals:** `visuals/` holds the chart above and an animated Levenshtein race. Both are drawn from a run's results, and every caption is computed from the numbers.
 
 ## License
 

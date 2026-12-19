@@ -66,6 +66,9 @@ name=rattle-$short-x86_64-linux
 mkdir -p "$OUT/$name"
 install -m 755 "$SRC/rattle/build/rattle" "$OUT/$name/rattle"
 cp "$SRC/LICENSE" "$SRC/NOTICE" "$OUT/$name/"
+# Every license and notice file upstream, at its path there: NOTICE names several (musl, Intel XED, ...).
+(cd "$SRC" && git ls-files | grep -E '(^|/)(NOTICE[^/]*|LICENSE[^/]*|COPYING[^/]*)$' | tar -cf - -T -) \
+  | (mkdir -p "$OUT/$name/notices" && tar -xf - -C "$OUT/$name/notices")
 {
   echo "rattle commit:   $RATTLE_COMMIT"
   echo "built:           $(stamp)"
