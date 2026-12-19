@@ -62,7 +62,8 @@ function captions() {
   const f3 = fastest(a3.lanes);
   const rest = a3.lanes.filter(l => !l.pending && l !== f3).sort((x, y) => x.ms - y.ms);
   const second = rest[0], py3 = find(a3.lanes, "Python");
-  let c3 = second ? `${f3.language} and ${second.language}: within ${Math.round((second.ms / f3.ms - 1) * 100)}%.` : "";
+  const gap = second ? Math.round((second.ms / f3.ms - 1) * 100) : 0;
+  let c3 = second ? `${f3.language} and ${second.language}: ${gap < 1 ? "a tie" : `within ${gap}%`}.` : "";
   if (py3 && py3 !== f3 && py3 !== second) c3 += ` Python: ${times(py3.ms / f3.ms)} behind.`;
   out.push(c3);
   return out;
@@ -173,7 +174,16 @@ function drawEnd(tEnd) {
   text(`(sum of all ${D.pairs} distances: ${D.checksum.toLocaleString("en-US")})`, 80, 862, 24, 400, ink.secondary);
   ctx.fillStyle = color.Rattle;
   ctx.beginPath(); ctx.arc(92, 974, 9, 0, 2 * Math.PI); ctx.fill();
-  text("Next: Rattle, Anthropic's verified language, once its compiler builds.", 116, 984, 26, 400, ink.primary);
+  if (D.rattle) {
+    const r = D.rattle.ms / D.rattle.rival_ms;
+    const versus = r < 1 ? `${times(1 / r)} faster than ${D.rattle.rival}`
+                 : r < 1.5 ? `within ${Math.max(1, Math.round((r - 1) * 100))}% of ${D.rattle.rival}`
+                 : `in ${times(r)} ${D.rattle.rival}'s time`;
+    wrap(`Rattle, Anthropic's new verified language, proved its program memory-safe, then ran the bit-parallel version ${versus} on one core.`,
+         116, 984, 26, 400, ink.primary, W - 196, 38);
+  } else {
+    text("Next: Rattle, Anthropic's verified language, once its compiler builds.", 116, 984, 26, 400, ink.primary);
+  }
   text("Code, rules and raw data", 80, 1130, 26, 400, ink.secondary);
   text("github.com/CS21B043/rattle-bench", 80, 1176, 34, 700, ink.primary);
   text("dhananjayan.com", W - 80, 1296, 20, 600, ink.secondary, "right");

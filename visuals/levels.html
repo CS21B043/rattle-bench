@@ -45,7 +45,7 @@ const times = x => (x >= 10 ? Math.round(x).toLocaleString("en-US") : x.toFixed(
 const rateText = r => (r >= 10 ? r.toFixed(0) : r >= 1 ? r.toFixed(1) : r >= 0.1 ? r.toFixed(2) : r.toFixed(3));
 
 // Plot frame: x = the four levels, y = rate on a log scale.
-const X0 = 150, X1 = 760, Y0 = 330, Y1 = 990;
+const X0 = 150, X1 = 760, Y0 = 330, Y1 = 940;
 const rates = D.languages.flatMap(l => l.levels.filter(Boolean).map(v => v.rate));
 const lo = Math.pow(10, Math.floor(Math.log10(Math.min(...rates)))), hi = Math.pow(10, Math.ceil(Math.log10(Math.max(...rates))));
 const y = r => Y1 - (Math.log10(r) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo)) * (Y1 - Y0);
@@ -78,8 +78,10 @@ D.languages.filter(l => !l.pending).forEach(l => {
     el("circle", { cx: px, cy: py, r: 8, fill: ink.surface });
     el("circle", { cx: px, cy: py, r: 6, fill: color[l.language] });
   });
-  const first = l.levels.find(Boolean), last = l.levels[3] || pts[pts.length - 1][2];
-  ends.push({ language: l.language, y: y(last.rate), rate: last.rate, gain: last.rate / first.rate });
+  const first = l.levels.find(Boolean), [lastX, , last] = pts[pts.length - 1];
+  const stop = l.levels.lastIndexOf(last);  // a language may have no port for the last levels yet
+  ends.push({ language: l.language, x: lastX, y: y(last.rate), rate: last.rate, gain: last.rate / first.rate,
+              note: stop < 3 ? `no ${levelNames[stop + 1][0].toLowerCase()} port yet` : null });
 });
 
 // End labels, pushed apart so that none overlap (at least 46px between baselines).
@@ -90,11 +92,14 @@ ends[0].ly = ends[0].y;
 for (let i = ends.length - 2; i >= 0; i--) if (ends[i + 1].ly - ends[i].ly < GAP) ends[i].ly = ends[i + 1].ly - GAP;
 ends.forEach(e => {
   const lx = X1 + 34;
-  if (Math.abs(e.ly - e.y) > 2)
+  if (e.x < X1)  // the line stops early: a dashed leader from its last point
+    el("line", { x1: e.x + 12, y1: e.y, x2: lx - 6, y2: e.ly - 7, stroke: color[e.language], "stroke-width": 1.5,
+                 "stroke-dasharray": "4 5" });
+  else if (Math.abs(e.ly - e.y) > 2)
     el("line", { x1: X1 + 10, y1: e.y, x2: lx - 6, y2: e.ly - 7, stroke: color[e.language], "stroke-width": 1.5 });
   const name = text(e.language, lx, e.ly, 24, 700, ink.primary);
   text(rateText(e.rate), lx + name.getComputedTextLength() + 10, e.ly, 24, 400, ink.primary);
-  text(`${times(e.gain)} its naive`, lx, e.ly + 22, 17, 400, ink.secondary);
+  text(e.note || `${times(e.gain)} its naive`, lx, e.ly + 22, 17, 400, ink.secondary);
 });
 
 // Findings, each computed from the data.
@@ -111,10 +116,16 @@ if (c && rust) {
 }
 if (D.bounds && D.bounds.length) {
   const most = D.bounds[D.bounds.length - 1], least = D.bounds[0];
-  notes.push(`Rust's bounds checks made its reordered loop ${most.factor.toFixed(1)}× slower with CPU-specific flags` +
-             ` (they block SIMD), ${least.factor.toFixed(1)}× in a default build. Proving indices safe ahead of time is what Rattle offers.`);
+  notes.push(`Rust's bounds checks cost ${most.factor.toFixed(1)}× in the reordered loop with CPU-specific flags` +
+             ` (they block SIMD), ${least.factor.toFixed(1)}× by default.`);
 }
-let ny = 1150;
+const rattle = lang("Rattle");
+if (rattle && rust && rattle.levels[0] && rattle.levels[1] && rust.levels[0] && rust.levels[1]) {
+  const ratio = i => (rattle.levels[i].ms / rust.levels[i].ms).toFixed(1) + "×";
+  notes.push(`Rattle (Rust dialect: proved memory-safe, indices still checked) takes ${ratio(0)} Rust's time naive,` +
+             ` ${ratio(1)} reordered.`);
+}
+let ny = Y1 + 160;
 notes.forEach(s => {
   // Wrap to the width of the chart.
   const words = s.split(" ");
@@ -127,9 +138,11 @@ notes.forEach(s => {
   ny += t.length * 32 + 14;
 });
 
-el("circle", { cx: 88, cy: 1303 - 7, r: 6, fill: color.Rattle });
-text("Rattle joins when its compiler builds", 104, 1303, 20, 400, ink.secondary);
-text("NumPy level 1 is A @ B on int32; it has no level 2", 80, 1100, 18, 400, ink.secondary);
+if (!rattle) {
+  el("circle", { cx: 88, cy: 1303 - 7, r: 6, fill: color.Rattle });
+  text("Rattle joins when its compiler builds", 104, 1303, 20, 400, ink.secondary);
+}
+text("NumPy level 1 is A @ B on int32; it has no level 2", 80, Y1 + 110, 18, 400, ink.secondary);
 text("github.com/CS21B043/rattle-bench", 1000, 1303, 20, 600, ink.secondary, "end");
 </script>
 </body>

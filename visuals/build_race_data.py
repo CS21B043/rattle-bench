@@ -65,8 +65,20 @@ def main():
     textbook = [lane(best(entries, n, lang, "tworow", False), lang, "two-row DP · 1 core") for lang in langs]
     smart_python = lane(best(entries, n, "Python", "optimized", True), "Python",
                         f"bit-parallel · {cores} {unit}")
-    all_out = [lane(best(entries, n, lang, "optimized", True), lang, f"bit-parallel · {cores} {unit}")
-               for lang in langs]
+    all_out = []
+    for lang in langs:
+        multi = best(entries, n, lang, "optimized", True)
+        if multi is None and best(entries, n, lang, "optimized", False):  # no threaded port yet: its best on 1 core
+            all_out.append(lane(best(entries, n, lang, "optimized", False), lang, "bit-parallel · 1 core (no threads yet)"))
+        else:
+            all_out.append(lane(multi, lang, f"bit-parallel · {cores} {unit}"))
+    # Rattle against the fastest other language, both bit-parallel on one core, for the end card.
+    one_core = {lang: best(entries, n, lang, "optimized", False) for lang in langs}
+    rattle = None
+    if one_core.get("Rattle"):
+        rival = min((e for lang, e in one_core.items() if e and lang != "Rattle"), key=lambda e: e["ms"], default=None)
+        if rival:
+            rattle = {"ms": one_core["Rattle"]["ms"], "rival": rival["language"], "rival_ms": rival["ms"]}
 
     count = n
     data = {
@@ -75,6 +87,7 @@ def main():
         "checksum": min(checksums[n]),
         "cpu": cpu_name(machine.get("cpu", "unknown CPU")),
         "cores": cores,
+        "rattle": rattle,
         "acts": [
             {"title": "The classic race", "subtitle": "Textbook algorithm (two-row dynamic programming), one core",
              "lanes": textbook},
