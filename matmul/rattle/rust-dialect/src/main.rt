@@ -5,8 +5,8 @@
 // Rattle still proves the program memory safe.
 //
 // `optimized` is safe code, with no `unsafe`: B is packed into panels of 16 columns, a 4x16 block
-// of C is kept in eight 8-lane vectors (`Simd<i32, 8>`), and C's rows are split over THREADS
-// threads with `thread::join`.
+// of C is kept in eight 8-lane vectors (`Simd<i32, 8>`, as separate variables so that they stay in
+// registers), and C's rows are split over THREADS threads with `thread::join`.
 
 #![dialect(Rust)]
 
@@ -89,6 +89,46 @@ fn pack(b: &Vec<i32>, packed: &mut Vec<i32>, n: usize) {
     }
 }
 
+// C[0..4)[0..16) += A[0..4)[0..kc) * P[0..kc)[0..16), where a0..a3 are the four rows of A, `panel`
+// holds kc rows of 16 columns of B, and C's rows start at c[0], c[n], c[2n] and c[3n]. The eight
+// accumulators are separate variables, so that they stay in registers.
+fn micro(a0: &[i32], a1: &[i32], a2: &[i32], a3: &[i32], panel: &[i32], c: &mut [i32], n: usize) {
+    let kc = a0.len();
+    let mut c00 = Simd::<i32, 8>::from_slice(&c[0..8]);
+    let mut c01 = Simd::<i32, 8>::from_slice(&c[8..16]);
+    let mut c10 = Simd::<i32, 8>::from_slice(&c[n..n + 8]);
+    let mut c11 = Simd::<i32, 8>::from_slice(&c[n + 8..n + 16]);
+    let mut c20 = Simd::<i32, 8>::from_slice(&c[2 * n..2 * n + 8]);
+    let mut c21 = Simd::<i32, 8>::from_slice(&c[2 * n + 8..2 * n + 16]);
+    let mut c30 = Simd::<i32, 8>::from_slice(&c[3 * n..3 * n + 8]);
+    let mut c31 = Simd::<i32, 8>::from_slice(&c[3 * n + 8..3 * n + 16]);
+    for k in 0..kc {
+        let at = k.wrapping_mul(NR);
+        let b0 = Simd::<i32, 8>::from_slice(&panel[at..at.wrapping_add(8)]);
+        let b1 = Simd::<i32, 8>::from_slice(&panel[at.wrapping_add(8)..at.wrapping_add(16)]);
+        let x = Simd::<i32, 8>::splat(a0[k]);
+        c00 += x * b0;
+        c01 += x * b1;
+        let x = Simd::<i32, 8>::splat(a1[k]);
+        c10 += x * b0;
+        c11 += x * b1;
+        let x = Simd::<i32, 8>::splat(a2[k]);
+        c20 += x * b0;
+        c21 += x * b1;
+        let x = Simd::<i32, 8>::splat(a3[k]);
+        c30 += x * b0;
+        c31 += x * b1;
+    }
+    c00.copy_to_slice(&mut c[0..8]);
+    c01.copy_to_slice(&mut c[8..16]);
+    c10.copy_to_slice(&mut c[n..n + 8]);
+    c11.copy_to_slice(&mut c[n + 8..n + 16]);
+    c20.copy_to_slice(&mut c[2 * n..2 * n + 8]);
+    c21.copy_to_slice(&mut c[2 * n + 8..2 * n + 16]);
+    c30.copy_to_slice(&mut c[3 * n..3 * n + 8]);
+    c31.copy_to_slice(&mut c[3 * n + 8..3 * n + 16]);
+}
+
 // C's rows `first..first + rows` (all of `c`, which starts at row `first`) += A * B, for the
 // columns that fill whole panels.
 fn block(a: &[i32], packed: &[i32], c: &mut [i32], n: usize, first: usize, rows: usize) {
@@ -97,29 +137,17 @@ fn block(a: &[i32], packed: &[i32], c: &mut [i32], n: usize, first: usize, rows:
     while kb < n {
         let kc = if n - kb < KC { n - kb } else { KC };
         for p in 0..panels {
+            let start = (p * n + kb) * NR;
+            let panel = &packed[start..start + kc * NR];
             let mut i = 0;
             while i + MR <= rows {
-                let mut acc = [Simd::<i32, 8>::splat(0); 8];
-                for r in 0..MR {
-                    let at = (i + r) * n + p * NR;
-                    acc[2 * r] = Simd::from_slice(&c[at..at + 8]);
-                    acc[2 * r + 1] = Simd::from_slice(&c[at + 8..at + 16]);
-                }
-                for k in kb..kb + kc {
-                    let at = (p * n + k) * NR;
-                    let b0 = Simd::<i32, 8>::from_slice(&packed[at..at + 8]);
-                    let b1 = Simd::<i32, 8>::from_slice(&packed[at + 8..at + 16]);
-                    for r in 0..MR {
-                        let x = Simd::<i32, 8>::splat(a[(first + i + r) * n + k]);
-                        acc[2 * r] += x * b0;
-                        acc[2 * r + 1] += x * b1;
-                    }
-                }
-                for r in 0..MR {
-                    let at = (i + r) * n + p * NR;
-                    acc[2 * r].copy_to_slice(&mut c[at..at + 8]);
-                    acc[2 * r + 1].copy_to_slice(&mut c[at + 8..at + 16]);
-                }
+                let row = (first + i) * n + kb;
+                let a0 = &a[row..row + kc];
+                let a1 = &a[row + n..row + n + kc];
+                let a2 = &a[row + 2 * n..row + 2 * n + kc];
+                let a3 = &a[row + 3 * n..row + 3 * n + kc];
+                let at = i * n + p * NR;
+                micro(a0, a1, a2, a3, panel, &mut c[at..at + 3 * n + NR], n);
                 i += MR;
             }
         }

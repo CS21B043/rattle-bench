@@ -39,6 +39,7 @@ jobs:
           cp /mnt/rattle-out/rattle-* out/
           rustc -C opt-level=3 -o out/rust-matmul matmul/rust/matmul.rs
           rustc -C opt-level=3 -o out/rust-lev levenshtein/rust/lev.rs
+          rustc -C opt-level=3 -C target-cpu=native -o out/rust-native-matmul matmul/rust/matmul.rs
           rustc -C opt-level=3 -C overflow-checks=on -o out/rust-overflow-checks-matmul matmul/rust/matmul.rs
       - name: Compare answers and times with Rust
         run: |
@@ -47,6 +48,7 @@ jobs:
             for n in 64 100 256 1024 2048; do
               THREADS=$t out/rattle-matmul optimized $n 3
               THREADS=$t out/rust-matmul optimized $n 3
+              LANG_LABEL=rust-native THREADS=$t out/rust-native-matmul optimized $n 3
             done
             for n in 20 200 1000; do
               THREADS=$t out/rattle-levenshtein optimized $n 3
