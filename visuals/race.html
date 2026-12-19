@@ -62,7 +62,7 @@ function captions() {
   return D.acts.map((act, i) => {
     const r = find(act.lanes, "Rattle");
     if (!r) return "";
-    return `Rattle: ${fmt(r.ms)}, ${versus(r, act.lanes)}` + (i === 0 ? ", with memory safety proved." : ", on the same algorithm.");
+    return `Rattle: ${fmt(r.ms)}, ${versus(r, act.lanes)}` + (i === 0 ? "." : ", on the same algorithm.");
   });
 }
 const CAPTION = captions();
@@ -121,7 +121,7 @@ function drawAct(i, tAct) {
     ctx.font = `700 34px ${FONT}`;
     const nameW = ctx.measureText(l.language).width;
     text(l.detail, x0 + 26 + nameW, y + 40, 22, 400, ink.secondary);
-    const tag = l.highlight ? "NEW" : l.focus ? "PROVED SAFE" : null;
+    const tag = l.highlight ? "NEW" : null;
     if (tag) {
       ctx.font = `400 22px ${FONT}`;
       text(tag, x0 + 40 + nameW + ctx.measureText(l.detail).width, y + 40, 18, 700, c);
@@ -163,15 +163,15 @@ function drawEnd(tEnd) {
   const a = ease(tEnd / 0.5);
   ctx.globalAlpha = a;
   const last = D.acts[D.acts.length - 1], r = find(last.lanes, "Rattle");
-  text("Proved memory-safe.", 80, 470, 72, 800, ink.primary);
+  text("Rattle, on one core:", 80, 470, 72, 800, ink.primary);
   if (r) {
     const v = versus(r, last.lanes);
-    text(v.charAt(0).toUpperCase() + v.slice(1) + ".", 80, 556, 72, 800, color.Rattle);
+    text(v + ".", 80, 556, 72, 800, color.Rattle);
     const parts = D.acts.map(act => {
       const x = find(act.lanes, "Rattle");
       return x ? `${versus(x, act.lanes)} with the ${act.title.toLowerCase()}` : null;
     }).filter(Boolean);
-    wrap(`Rattle, Anthropic's new verified language, on one core: ${parts.join(", and ")}.`,
+    wrap(`Anthropic's new verified language: ${parts.join(", and ")}.`,
          80, 660, 30, 400, ink.secondary, W - 160, 42);
   }
   text("Same task, same machine, same answer", 80, 820, 28, 600, ink.primary);
