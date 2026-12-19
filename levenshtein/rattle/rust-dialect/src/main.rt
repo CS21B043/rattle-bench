@@ -3,7 +3,8 @@
 // The Rust dialect needs no contracts or proofs. Like Rust, it checks indices and overflow at
 // run time and panics on a failure. Rattle still proves the program memory safe.
 //
-// `optimized` here is Myers' bit-parallel algorithm on one thread; threads come later.
+// `optimized` is Myers' bit-parallel algorithm, with rows of pairs dealt round-robin over THREADS
+// scoped threads.
 
 #![dialect(Rust)]
 
@@ -115,34 +116,78 @@ fn myers(eq: &Vec<u64>, m: usize, b: &Vec<u8>, vp: &mut Vec<u64>, vn: &mut Vec<u
     score
 }
 
-fn run(variant: &str, strs: &Vec<Vec<u8>>) -> u64 {
+// The pairs (i, j > i) for the rows i = t, t + threads, ..., on one thread.
+fn rows(t: usize, threads: usize, strs: &Vec<Vec<u8>>, peqs: &Vec<Vec<u64>>) -> u64 {
+    let count = strs.len();
+    let mut vp: Vec<u64> = Vec::new();
+    let mut vn: Vec<u64> = Vec::new();
+    for _ in 0..8 {
+        vp.push(0);
+        vn.push(0);
+    }
+    let mut sum = 0u64;
+    let mut i = t;
+    while i < count {
+        for j in i + 1..count {
+            sum += myers(&peqs[i], strs[i].len(), &strs[j], &mut vp, &mut vn) as u64;
+        }
+        i += threads;
+    }
+    sum
+}
+
+fn optimized(strs: &Vec<Vec<u8>>, threads: usize) -> u64 {
+    let mut peqs: Vec<Vec<u64>> = Vec::new();
+    for i in 0..strs.len() {
+        peqs.push(build_peq(&strs[i]));
+    }
+    if threads == 1 {
+        return rows(0, 1, strs, &peqs);
+    }
+    let peqs = &peqs;
+    std::thread::scope(|s| {
+        let mut handles = Vec::new();
+        for t in 1..threads {
+            handles.push(s.spawn(move || rows(t, threads, strs, peqs)));
+        }
+        let mut sum = rows(0, threads, strs, peqs);
+        for h in handles {
+            sum += h.join().unwrap();
+        }
+        sum
+    })
+}
+
+fn run(variant: &str, strs: &Vec<Vec<u8>>, threads: usize) -> u64 {
+    if variant == "optimized" {
+        return optimized(strs, threads);
+    }
     let count = strs.len();
     let mut sum = 0u64;
-    if variant == "optimized" {
-        let mut peqs: Vec<Vec<u64>> = Vec::new();
-        for i in 0..count {
-            peqs.push(build_peq(&strs[i]));
-        }
-        let mut vp: Vec<u64> = Vec::new();
-        let mut vn: Vec<u64> = Vec::new();
-        for _ in 0..8 {
-            vp.push(0);
-            vn.push(0);
-        }
-        for i in 0..count {
-            for j in i + 1..count {
-                sum += myers(&peqs[i], strs[i].len(), &strs[j], &mut vp, &mut vn) as u64;
-            }
-        }
-    } else {
-        for i in 0..count {
-            for j in i + 1..count {
-                let d = if variant == "naive" { naive(&strs[i], &strs[j]) } else { tworow(&strs[i], &strs[j]) };
-                sum += d as u64;
-            }
+    for i in 0..count {
+        for j in i + 1..count {
+            let d = if variant == "naive" { naive(&strs[i], &strs[j]) } else { tworow(&strs[i], &strs[j]) };
+            sum += d as u64;
         }
     }
     sum
+}
+
+// THREADS from the environment for `optimized`, else every core.
+fn thread_count(variant: &str) -> usize {
+    if variant != "optimized" {
+        return 1;
+    }
+    match std::env::var("THREADS") {
+        Ok(text) => match text.parse::<usize>() {
+            Ok(t) if t >= 1 => t,
+            _ => 1,
+        },
+        Err(_) => match std::thread::available_parallelism() {
+            Ok(p) => p.get(),
+            Err(_) => 1,
+        },
+    }
 }
 
 fn main() {
@@ -153,6 +198,7 @@ fn main() {
     let count: usize = args[2].parse().unwrap();
     let reps: usize = args[3].parse().unwrap();
     assert!(count >= 2 && reps >= 1, "need N >= 2 and REPS >= 1");
+    let threads = thread_count(variant);
 
     let mut seed = 42u64;
     let mut strs: Vec<Vec<u8>> = Vec::new();
@@ -173,14 +219,14 @@ fn main() {
 
     // Warm-up: repeat for at least one second, so caches and clocks are settled.
     let warm = Instant::now();
-    let mut checksum = run(variant, &strs);
+    let mut checksum = run(variant, &strs, threads);
     while warm.elapsed().as_secs_f64() < 1.0 {
-        checksum = run(variant, &strs);
+        checksum = run(variant, &strs, threads);
     }
     let mut times: Vec<f64> = Vec::new();
     for _ in 0..reps {
         let start = Instant::now();
-        checksum = run(variant, &strs);
+        checksum = run(variant, &strs, threads);
         times.push(start.elapsed().as_secs_f64() * 1000.0);
     }
     for i in 1..times.len() {
@@ -192,7 +238,7 @@ fn main() {
     }
     let median = if reps % 2 == 1 { times[reps / 2] } else { (times[reps / 2 - 1] + times[reps / 2]) / 2.0 };
     println!(
-        "RESULT lang=rattle-rust-dialect variant={} n={} reps={} threads=1 work={} min_ms={:.3} median_ms={:.3} checksum={}",
-        variant, count, reps, cells, times[0], median, checksum
+        "RESULT lang=rattle-rust-dialect variant={} n={} reps={} threads={} work={} min_ms={:.3} median_ms={:.3} checksum={}",
+        variant, count, reps, threads, cells, times[0], median, checksum
     );
 }

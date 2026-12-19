@@ -81,7 +81,7 @@ D.languages.filter(l => !l.pending).forEach(l => {
   const first = l.levels.find(Boolean), [lastX, , last] = pts[pts.length - 1];
   const stop = l.levels.lastIndexOf(last);  // a language may have no port for the last levels yet
   ends.push({ language: l.language, x: lastX, y: y(last.rate), rate: last.rate, gain: last.rate / first.rate,
-              note: stop < 3 ? `no ${levelNames[stop + 1][0].toLowerCase()} port yet` : null });
+              note: stop < 3 ? `no ${levelNames[stop + 1][0].toLowerCase()} port` : null });
 });
 
 // Labels. Each starts with its line's colour, so it names the line without a leader.

@@ -15,6 +15,7 @@ cd "$(dirname "$0")"
 OUT=${OUT:-results}
 SIZES=${SIZES:-20 50 200}
 PY_SIZES=${PY_SIZES:-20}
+BIG_SIZES=${BIG_SIZES:-1000}   # only for the optimized variant, and never for pure Python
 REPS=${REPS:-3}
 PROCS=${PROCS:-3}
 CORES=$(getconf _NPROCESSORS_ONLN)
@@ -67,7 +68,9 @@ run() {
 for program in "${programs[@]}"; do
   IFS='|' read -r label sizes variants cmd <<< "$program"
   for variant in $variants; do
-    for n in $sizes; do
+    vsizes=$sizes
+    if [ "$variant" = optimized ] && [ "$label" != python ]; then vsizes="$sizes $BIG_SIZES"; fi
+    for n in $vsizes; do
       # shellcheck disable=SC2086
       run "$label" 1 $cmd "$variant" "$n" "$REPS"
       if [ "$variant" = optimized ] && [ "$CORES" -gt 1 ]; then run "$label" "$CORES" $cmd "$variant" "$n" "$REPS"; fi

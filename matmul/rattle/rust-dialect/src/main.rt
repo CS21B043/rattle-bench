@@ -2,10 +2,19 @@
 //
 // The Rust dialect needs no contracts or proofs. Like Rust, it checks indices and overflow at
 // run time and panics on a failure. Rattle still proves the program memory safe.
+//
+// `optimized` is safe code, with no `unsafe`: B is packed into panels of 16 columns, a 4x16 block
+// of C is kept in eight 8-lane vectors (`Simd<i32, 8>`), and C's rows are split over THREADS
+// scoped threads.
 
 #![dialect(Rust)]
 
+use std::simd::prelude::*;
 use std::time::Instant;
+
+const MR: usize = 4; // rows of C per micro-kernel
+const NR: usize = 16; // columns of C per micro-kernel: two 8-lane vectors
+const KC: usize = 256; // depth of a block, so the slices of A and of a B panel stay in cache
 
 fn next_value(seed: &mut u64) -> i32 {
     *seed = (*seed * 1103515245 + 12345) % 2147483648;
@@ -38,19 +47,129 @@ fn reordered(a: &Vec<i32>, b: &Vec<i32>, c: &mut Vec<i32>, n: usize) {
     }
 }
 
-fn run(variant: &str, a: &Vec<i32>, b: &Vec<i32>, c: &mut Vec<i32>, n: usize) {
+// packed[(p * n + k) * NR + j] = b[k * n + p * NR + j]: panel p holds 16 columns of B, row by row.
+fn pack(b: &Vec<i32>, packed: &mut Vec<i32>, n: usize) {
+    let panels = n / NR;
+    for p in 0..panels {
+        for k in 0..n {
+            for j in 0..NR {
+                packed[(p * n + k) * NR + j] = b[k * n + p * NR + j];
+            }
+        }
+    }
+}
+
+// C's rows `first..first + rows` (all of `c`, which starts at row `first`) += A * B, for the
+// columns that fill whole panels.
+fn block(a: &[i32], packed: &[i32], c: &mut [i32], n: usize, first: usize, rows: usize) {
+    let panels = n / NR;
+    let mut kb = 0;
+    while kb < n {
+        let kc = if n - kb < KC { n - kb } else { KC };
+        for p in 0..panels {
+            let mut i = 0;
+            while i + MR <= rows {
+                let mut acc = [Simd::<i32, 8>::splat(0); 8];
+                for r in 0..MR {
+                    let at = (i + r) * n + p * NR;
+                    acc[2 * r] = Simd::from_slice(&c[at..at + 8]);
+                    acc[2 * r + 1] = Simd::from_slice(&c[at + 8..at + 16]);
+                }
+                for k in kb..kb + kc {
+                    let at = (p * n + k) * NR;
+                    let b0 = Simd::<i32, 8>::from_slice(&packed[at..at + 8]);
+                    let b1 = Simd::<i32, 8>::from_slice(&packed[at + 8..at + 16]);
+                    for r in 0..MR {
+                        let x = Simd::<i32, 8>::splat(a[(first + i + r) * n + k]);
+                        acc[2 * r] += x * b0;
+                        acc[2 * r + 1] += x * b1;
+                    }
+                }
+                for r in 0..MR {
+                    let at = (i + r) * n + p * NR;
+                    acc[2 * r].copy_to_slice(&mut c[at..at + 8]);
+                    acc[2 * r + 1].copy_to_slice(&mut c[at + 8..at + 16]);
+                }
+                i += MR;
+            }
+        }
+        kb += KC;
+    }
+}
+
+fn optimized(a: &Vec<i32>, b: &Vec<i32>, c: &mut Vec<i32>, n: usize, packed: &mut Vec<i32>, threads: usize) {
+    for i in 0..n * n {
+        c[i] = 0;
+    }
+    pack(b, packed, n);
+    let full_rows = n - n % MR;
+    let full_cols = (n / NR) * NR;
+    let blocks = full_rows / MR;
+    {
+        let a: &[i32] = a.as_slice();
+        let packed: &[i32] = packed.as_slice();
+        let (mut rest, _) = c.as_mut_slice().split_at_mut(full_rows * n);
+        std::thread::scope(|s| {
+            let mut first = 0;
+            for t in 0..threads {
+                let end = blocks * (t + 1) / threads * MR;
+                let (mine, tail) = rest.split_at_mut((end - first) * n);
+                rest = tail;
+                let start = first;
+                if t + 1 < threads {
+                    s.spawn(move || block(a, packed, mine, n, start, end - start));
+                } else {
+                    block(a, packed, mine, n, start, end - start);
+                }
+                first = end;
+            }
+        });
+    }
+    // Edges that don't fill a micro-kernel, if N isn't a multiple of 16 or of 4.
+    for i in 0..n {
+        let from = if i < full_rows { full_cols } else { 0 };
+        for j in from..n {
+            let mut sum = 0i32;
+            for k in 0..n {
+                sum += a[i * n + k] * b[k * n + j];
+            }
+            c[i * n + j] = sum;
+        }
+    }
+}
+
+fn run(variant: &str, a: &Vec<i32>, b: &Vec<i32>, c: &mut Vec<i32>, n: usize, packed: &mut Vec<i32>, threads: usize) {
     if variant == "naive" {
         naive(a, b, c, n);
-    } else {
+    } else if variant == "reordered" {
         reordered(a, b, c, n);
+    } else {
+        optimized(a, b, c, n, packed, threads);
+    }
+}
+
+// THREADS from the environment for `optimized`, else every core.
+fn thread_count(variant: &str) -> usize {
+    if variant != "optimized" {
+        return 1;
+    }
+    match std::env::var("THREADS") {
+        Ok(text) => match text.parse::<usize>() {
+            Ok(t) if t >= 1 => t,
+            _ => 1,
+        },
+        Err(_) => match std::thread::available_parallelism() {
+            Ok(p) => p.get(),
+            Err(_) => 1,
+        },
     }
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    assert!(args.len() == 4, "usage: matmul naive|reordered N REPS");
+    assert!(args.len() == 4, "usage: matmul naive|reordered|optimized N REPS");
     let variant = args[1].as_str();
-    assert!(variant == "naive" || variant == "reordered", "unknown variant");
+    assert!(variant == "naive" || variant == "reordered" || variant == "optimized", "unknown variant");
     let n: usize = args[2].parse().unwrap();
     let reps: usize = args[3].parse().unwrap();
     assert!(n >= 1 && n <= 2048 && reps >= 1, "need 1 <= N <= 2048 and REPS >= 1");
@@ -65,20 +184,23 @@ fn main() {
     for _ in 0..n * n {
         b.push(next_value(&mut seed));
     }
+    let mut packed: Vec<i32> = Vec::new();
     for _ in 0..n * n {
         c.push(0);
+        packed.push(0);
     }
+    let threads = thread_count(variant);
 
     // Warm-up: repeat for at least one second, so caches and clocks are settled.
     let warm = Instant::now();
-    run(variant, &a, &b, &mut c, n);
+    run(variant, &a, &b, &mut c, n, &mut packed, threads);
     while warm.elapsed().as_secs_f64() < 1.0 {
-        run(variant, &a, &b, &mut c, n);
+        run(variant, &a, &b, &mut c, n, &mut packed, threads);
     }
     let mut times: Vec<f64> = Vec::new();
     for _ in 0..reps {
         let start = Instant::now();
-        run(variant, &a, &b, &mut c, n);
+        run(variant, &a, &b, &mut c, n, &mut packed, threads);
         times.push(start.elapsed().as_secs_f64() * 1000.0);
     }
 
@@ -97,7 +219,7 @@ fn main() {
     }
     let median = if reps % 2 == 1 { times[reps / 2] } else { (times[reps / 2 - 1] + times[reps / 2]) / 2.0 };
     println!(
-        "RESULT lang=rattle-rust-dialect variant={} n={} reps={} threads=1 min_ms={:.3} median_ms={:.3} checksum={}",
-        variant, n, reps, times[0], median, checksum
+        "RESULT lang=rattle-rust-dialect variant={} n={} reps={} threads={} min_ms={:.3} median_ms={:.3} checksum={}",
+        variant, n, reps, threads, times[0], median, checksum
     );
 }

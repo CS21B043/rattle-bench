@@ -16,6 +16,7 @@ cd "$(dirname "$0")"
 OUT=${OUT:-results}
 SIZES=${SIZES:-256 512 1024}
 PY_SIZES=${PY_SIZES:-128 256}
+BIG_SIZES=${BIG_SIZES:-2048}   # only for the optimized variants, and never for pure Python
 REPS=${REPS:-5}
 PROCS=${PROCS:-3}
 CORES=$(getconf _NPROCESSORS_ONLN)
@@ -75,7 +76,7 @@ if javac -version >/dev/null 2>&1; then
     add java "$SIZES" "$compiled" "java --add-modules jdk.incubator.vector -cp build/java MatMul"
 fi
 if [ -n "${RATTLE_MATMUL:-}" ]; then
-  add "${RATTLE_LABEL:-rattle}" "$SIZES" "${RATTLE_VARIANTS:-naive reordered}" "$RATTLE_MATMUL"
+  add "${RATTLE_LABEL:-rattle}" "$SIZES" "${RATTLE_VARIANTS:-naive reordered optimized}" "$RATTLE_MATMUL"
 fi
 if command -v python3 >/dev/null; then
   add python "$PY_SIZES" "naive reordered optimized" "python3 python/matmul.py"
@@ -97,7 +98,9 @@ run() {
 for program in "${programs[@]}"; do
   IFS='|' read -r label sizes variants cmd <<< "$program"
   for variant in $variants; do
-    for n in $sizes; do
+    vsizes=$sizes
+    case "$variant" in optimized | numpy-optimized) [ "$label" = python ] || vsizes="$sizes $BIG_SIZES" ;; esac
+    for n in $vsizes; do
       reps=$REPS
       [ "$label" = python ] && reps=3
       # shellcheck disable=SC2086
