@@ -1,11 +1,12 @@
 // Matrix multiplication benchmark in Rattle's Rust dialect. See ../../SPEC.md.
 //
-// The Rust dialect needs no contracts or proofs. Like Rust, it checks indices and overflow at
-// run time and panics on a failure. Rattle still proves the program memory safe.
+// The Rust dialect needs no contracts or proofs. Like Rust, it checks indices at run time, and
+// unlike Rust's release builds it also checks arithmetic for overflow; a failed check panics.
+// Rattle still proves the program memory safe.
 //
 // `optimized` is safe code, with no `unsafe`: B is packed into panels of 16 columns, a 4x16 block
 // of C is kept in eight 8-lane vectors (`Simd<i32, 8>`), and C's rows are split over THREADS
-// scoped threads.
+// threads with `thread::join`.
 
 #![dialect(Rust)]
 
@@ -112,6 +113,23 @@ fn block(a: &[i32], packed: &[i32], c: &mut [i32], n: usize, first: usize, rows:
     }
 }
 
+// C's row blocks `first..end` (all of `c`, which starts at block `first`), on `threads` threads:
+// halves go to `thread::join`, as in upstream's examples/chunks, so the calls nest only as deep as
+// the logarithm of the thread count.
+fn split(a: &[i32], packed: &[i32], c: &mut [i32], n: usize, first: usize, end: usize, threads: usize) {
+    if threads <= 1 || end - first <= 1 {
+        block(a, packed, c, n, first * MR, (end - first) * MR);
+        return;
+    }
+    let left = threads / 2;
+    let middle = first + (end - first) * left / threads;
+    let (front, back) = c.split_at_mut((middle - first) * MR * n);
+    std::thread::join(
+        move || split(a, packed, front, n, first, middle, left),
+        move || split(a, packed, back, n, middle, end, threads - left),
+    );
+}
+
 fn optimized(a: &Vec<i32>, b: &Vec<i32>, c: &mut Vec<i32>, n: usize, packed: &mut Vec<i32>, threads: usize) {
     for i in 0..n * n {
         c[i] = 0;
@@ -121,24 +139,8 @@ fn optimized(a: &Vec<i32>, b: &Vec<i32>, c: &mut Vec<i32>, n: usize, packed: &mu
     let full_cols = (n / NR) * NR;
     let blocks = full_rows / MR;
     {
-        let a: &[i32] = a.as_slice();
-        let packed: &[i32] = packed.as_slice();
-        let (mut rest, _) = c.as_mut_slice().split_at_mut(full_rows * n);
-        std::thread::scope(|s| {
-            let mut first = 0;
-            for t in 0..threads {
-                let end = blocks * (t + 1) / threads * MR;
-                let (mine, tail) = rest.split_at_mut((end - first) * n);
-                rest = tail;
-                let start = first;
-                if t + 1 < threads {
-                    s.spawn(move || block(a, packed, mine, n, start, end - start));
-                } else {
-                    block(a, packed, mine, n, start, end - start);
-                }
-                first = end;
-            }
-        });
+        let (rows, _) = c.as_mut_slice().split_at_mut(full_rows * n);
+        split(a.as_slice(), packed.as_slice(), rows, n, 0, blocks, threads);
     }
     // Edges that don't fill a micro-kernel, if N isn't a multiple of 16 or of 4.
     for i in 0..n {

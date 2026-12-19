@@ -1,7 +1,8 @@
 // Levenshtein distance benchmark in Rattle's Rust dialect. See ../../SPEC.md.
 //
-// The Rust dialect needs no contracts or proofs. Like Rust, it checks indices and overflow at
-// run time and panics on a failure. Rattle still proves the program memory safe.
+// The Rust dialect needs no contracts or proofs. Like Rust, it checks indices at run time, and
+// unlike Rust's release builds it also checks arithmetic for overflow; a failed check panics.
+// Rattle still proves the program memory safe.
 //
 // `optimized` is Myers' bit-parallel algorithm, with rows of pairs dealt round-robin over THREADS
 // scoped threads.
