@@ -33,16 +33,6 @@ def by_speed(lanes):
     return sorted(lanes, key=lambda l: (l.get("pending", False), l.get("ms", 0)))
 
 
-def with_after(lanes, language, extra):
-    """The lanes, with `extra` right after the lane of `language`."""
-    out = []
-    for item in lanes:
-        out.append(item)
-        if item["language"] == language:
-            out.append(extra)
-    return out if extra in out else out + [extra]
-
-
 def cpu_name(raw):
     """'INTEL(R) XEON(R) PLATINUM 8573C' -> 'Intel Xeon Platinum 8573C'; 'AMD EPYC 9V74 80-Core Processor' -> 'AMD EPYC 9V74'."""
     import re
@@ -68,8 +58,10 @@ def main():
     unit = "cores" if machine.get("cpu", "").startswith("Apple") else "vCPUs"  # cloud runners share cores
 
     textbook = [lane(best(entries, n, lang, "tworow", False), lang, "two-row DP · 1 core") for lang in langs]
-    smart_python = lane(best(entries, n, "Python", "optimized", True), "Python",
-                        f"bit-parallel · {cores} {unit}")
+    # Act 2 changes only the algorithm, so its new lane runs on one core, like the textbook lanes.
+    smart_python = lane(best(entries, n, "Python", "optimized", False), "Python", "bit-parallel · 1 core")
+    # In act 2 the new Python lane takes the place of the textbook one: one lane per language.
+    others = [l for l in textbook if l["language"] != "Python"]
     all_out = []
     for lang in langs:
         multi = best(entries, n, lang, "optimized", True)
@@ -97,7 +89,7 @@ def main():
             {"title": "The classic race", "subtitle": "Textbook algorithm (two-row dynamic programming), one core",
              "lanes": by_speed(textbook)},
             {"title": "Now give Python a better algorithm", "subtitle": "Same lanes, same speed scale",
-             "lanes": by_speed(with_after(textbook, "Python", dict(smart_python, highlight=True)))},
+             "lanes": by_speed(others + [dict(smart_python, highlight=True)])},
             {"title": "Everyone goes all out", "subtitle": f"Bit-parallel algorithm (Myers), all {cores} {unit}",
              "lanes": by_speed(all_out)},
         ],

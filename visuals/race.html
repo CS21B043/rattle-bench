@@ -56,7 +56,7 @@ function captions() {
   if (smart) {
     out.push(smart.ms < f1.ms
       ? `Python with a better algorithm: ${times(f1.ms / smart.ms)} faster than textbook ${f1.language}.`
-      : `Python with a better algorithm: ${times(py1.ms / smart.ms)} faster than textbook Python` +
+      : `Python with a better algorithm: ${fmt(py1.ms)} → ${fmt(smart.ms)}, ${times(py1.ms / smart.ms)} faster than textbook Python` +
         (smart.ms / f1.ms < 2 ? `, and only ${times(smart.ms / f1.ms)} behind textbook ${f1.language}.` : "."));
   } else out.push("");
   const f3 = fastest(a3.lanes);
@@ -110,7 +110,7 @@ function drawAct(i, tAct) {
   const x0 = 96, x1 = W - 96, run = tAct - 0.6;
   lanes.forEach((l, k) => {
     const y = top + k * laneH;
-    const appear = l.highlight ? ease((tAct - 1.0) / 0.5) : 1;
+    const appear = (l.highlight ? ease((tAct - 1.0) / 0.5) : 1);
     ctx.globalAlpha = fade * appear;
     const c = color[l.language] || ink.secondary;
     ctx.fillStyle = c;
@@ -146,7 +146,7 @@ function drawAct(i, tAct) {
     ctx.beginPath(); ctx.arc(bx, ty, r + 2, 0, 2 * Math.PI); ctx.fill();
     ctx.fillStyle = c;
     ctx.beginPath(); ctx.arc(bx, ty, r, 0, 2 * Math.PI); ctx.fill();
-    text(`${Math.floor(crossings)} runs`, x1, ty + 38, 18, 400, ink.secondary, "right");
+    text(`${Math.floor(crossings)} ${Math.floor(crossings) === 1 ? "run" : "runs"}`, x1, ty + 38, 18, 400, ink.secondary, "right");
   });
 
   ctx.globalAlpha = fade * ease((tAct - 2.5) / 0.6);
