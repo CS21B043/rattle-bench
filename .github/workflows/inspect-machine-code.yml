@@ -5,6 +5,10 @@ name: Inspect machine code
 
 on:
   workflow_dispatch:
+    inputs:
+      variant:
+        description: The matmul variant to profile (on one thread)
+        default: reordered
 
 permissions:
   contents: read
@@ -13,6 +17,8 @@ permissions:
 jobs:
   inspect:
     runs-on: ubuntu-24.04
+    env:
+      VARIANT: ${{ inputs.variant }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -41,7 +47,7 @@ jobs:
           rustc -C opt-level=3 -o out/rust-matmul matmul/rust/matmul.rs
           rustc -C opt-level=3 -C target-cpu=native -o out/rust-native-matmul matmul/rust/matmul.rs
           clang -O3 -o out/c-clang-matmul matmul/c/matmul.c -lpthread
-          for b in out/*-matmul; do $b reordered 256 3; done
+          for b in out/*-matmul; do THREADS=1 $b "$VARIANT" 256 3; done
       - name: Profile the reordered loop
         run: |
           sudo apt-get update -qq
@@ -52,7 +58,7 @@ jobs:
           if [ -n "$PERF" ]; then
             sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
             for b in rattle rust rust-native c-clang; do
-              "$PERF" record -q -o "out/$b.perf.data" "out/$b-matmul" reordered 1024 3 >/dev/null || continue
+              THREADS=1 "$PERF" record -q -o "out/$b.perf.data" "out/$b-matmul" "$VARIANT" 1024 3 >/dev/null || continue
               "$PERF" report -i "out/$b.perf.data" --stdio --sort symbol 2>/dev/null | head -40 > "out/$b.perf-report.txt" || true
               "$PERF" annotate -i "out/$b.perf.data" --stdio 2>/dev/null > "out/$b.perf-annotate.txt" || true
               # The hottest instructions, wherever they are in a long (inlined) function.
