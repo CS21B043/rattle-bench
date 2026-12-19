@@ -1,0 +1,10 @@
+load("//bazel:rules.bzl", "rattle_binary")
+
+# Not proved: plain.rt's obligations (no overflow, every index in bounds) are not discharged.
+# Compiled with every optimization pass.
+rattle_binary(
+    name = "plainrt",
+    o3 = True,
+    proved = False,
+    deps = ["//library/std"],
+)

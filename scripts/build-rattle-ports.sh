@@ -6,7 +6,8 @@
 # RATTLE_SRC is a checkout of github.com/anthropics/rattle (the whole repository: its Bazel module
 # reads ../x86-model). RATTLE_BIN is a compiler that scripts/build-rattle.sh built. The programs
 # are written to OUTDIR as rattle-matmul and rattle-levenshtein. BENCHES picks others: a name with
-# no benchmark folder is read from experiments/NAME/main.rt.
+# no benchmark folder is read from experiments/NAME, either main.rt alone or a src/ folder, with its
+# own BUILD.bazel if it has one.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -24,9 +25,18 @@ for bench in $benches; do
   pkg=$ws/bench/$bench
   rm -rf "$pkg"
   mkdir -p "$pkg/src"
-  source=$here/$bench/rattle/rust-dialect/src/main.rt
-  [ -f "$source" ] || source=$here/experiments/$bench/main.rt
-  cp "$source" "$pkg/src/main.rt"
+  experiment=$here/experiments/$bench
+  if [ -d "$experiment/src" ]; then
+    cp -R "$experiment/src/." "$pkg/src/"
+  else
+    source=$here/$bench/rattle/rust-dialect/src/main.rt
+    [ -f "$source" ] || source=$experiment/main.rt
+    cp "$source" "$pkg/src/main.rt"
+  fi
+  if [ -f "$experiment/BUILD.bazel" ]; then
+    cp "$experiment/BUILD.bazel" "$pkg/BUILD.bazel"
+    continue
+  fi
   cat > "$pkg/BUILD.bazel" <<BUILD
 load("//bazel:rules.bzl", "rattle_binary")
 

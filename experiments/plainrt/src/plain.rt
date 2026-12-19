@@ -1,0 +1,19 @@
+#![dialect(Rattle)]
+
+// Plain Rattle: the same loop as `reordered_slices` in main.rt, with no `wrapping_*` and no
+// run-time checks. Each addition, multiplication and index is a proof obligation instead; the
+// crate is built with `proved = False`, so here nothing discharges them. The inputs keep every
+// index in bounds and every sum below 2^31 (see matmul/SPEC.md).
+pub fn reordered(a: &[i32], b: &[i32], c: &mut [i32], n: usize) {
+    for i in 0..n * n {
+        c[i] = 0;
+    }
+    for i in 0..n {
+        for k in 0..n {
+            let x = a[i * n + k];
+            for j in 0..n {
+                c[i * n + j] += x * b[k * n + j];
+            }
+        }
+    }
+}
