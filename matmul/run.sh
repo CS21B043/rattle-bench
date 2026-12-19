@@ -35,6 +35,11 @@ raw=$OUT/raw.txt
     echo "memory:   $(( $(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1073741824 )) GiB"
   fi
   echo "cores:    $CORES"
+  if command -v lscpu >/dev/null; then
+    # Physical cores matter: a vCPU may be one of two hardware threads on a core.
+    echo "topology: $(lscpu | awk -F: '/^Socket\(s\)/ { s = $2 } /^Core\(s\) per socket/ { c = $2 } /^Thread\(s\) per core/ { t = $2 } END { gsub(/ /, "", s); gsub(/ /, "", c); gsub(/ /, "", t); printf "%s socket(s) x %s core(s) x %s thread(s) per core", s, c, t }')"
+    echo "caches:   $(lscpu | awk -F: '/^L1d cache|^L2 cache|^L3 cache/ { gsub(/^ +/, "", $2); printf "%s%s %s", sep, $1, $2; sep = ", " }')"
+  fi
   gcc --version 2>&1 | grep -qi clang || { command -v gcc >/dev/null && echo "gcc:      $(gcc --version | head -1)"; }
   command -v clang >/dev/null && echo "clang:    $(clang --version | head -1)"
   command -v rustc >/dev/null && echo "rustc:    $(rustc --version)"
@@ -61,15 +66,19 @@ compiled="naive reordered optimized"
 if command -v gcc >/dev/null && ! gcc --version 2>&1 | grep -qi clang; then
   gcc -O3 -pthread -o build/c-gcc c/matmul.c && add c-gcc "$SIZES" "$compiled" build/c-gcc
   gcc -O3 $native -pthread -o build/c-gcc-native c/matmul.c && add c-gcc-native "$SIZES" "$compiled" build/c-gcc-native
+  # -O3 is usually faster than -O2, but not always: optimization passes are heuristics.
+  gcc -O2 -pthread -o build/c-gcc-O2 c/matmul.c && add c-gcc-O2 "$SIZES" "$compiled" build/c-gcc-O2
 fi
 if command -v clang >/dev/null; then
   clang -O3 -pthread -o build/c-clang c/matmul.c && add c-clang "$SIZES" "$compiled" build/c-clang
   clang -O3 $native -pthread -o build/c-clang-native c/matmul.c && add c-clang-native "$SIZES" "$compiled" build/c-clang-native
+  clang -O2 -pthread -o build/c-clang-O2 c/matmul.c && add c-clang-O2 "$SIZES" "$compiled" build/c-clang-O2
 fi
 if command -v rustc >/dev/null; then
   rust_variants="naive reordered naive-unchecked reordered-unchecked optimized"
   rustc -C opt-level=3 -o build/rust rust/matmul.rs && add rust "$SIZES" "$rust_variants" build/rust
   rustc -C opt-level=3 -C target-cpu=native -o build/rust-native rust/matmul.rs && add rust-native "$SIZES" "$rust_variants" build/rust-native
+  rustc -C opt-level=2 -o build/rust-O2 rust/matmul.rs && add rust-O2 "$SIZES" "$rust_variants" build/rust-O2
   # Release builds don't check arithmetic for overflow; Rattle's Rust dialect does. This build
   # turns Rust's checks on, to measure what they cost in the reordered loop.
   rustc -C opt-level=3 -C overflow-checks=on -o build/rust-overflow-checks rust/matmul.rs &&

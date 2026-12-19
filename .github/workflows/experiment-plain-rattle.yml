@@ -52,7 +52,7 @@ jobs:
           rustc -C opt-level=3 -o out/rust-matmul matmul/rust/matmul.rs
           rustc -C opt-level=3 -C target-cpu=native -o out/rust-native-matmul matmul/rust/matmul.rs
           rustc --version > out/versions.txt
-          lscpu | grep -E 'Model name|^CPU\(s\)' >> out/versions.txt
+          lscpu | grep -E 'Model name|^CPU\(s\)|^Thread|^Core|^Socket|^L1d|^L2|^L3' >> out/versions.txt
           cat out/versions.txt
       - name: Time every loop on one pinned core
         run: |
