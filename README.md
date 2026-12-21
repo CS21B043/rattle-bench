@@ -69,6 +69,8 @@ f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  rattle
 
 If you bootstrap commit `3237c1496` yourself, `sha256sum rattle/build/rattle` should print that hash. It is unofficial and unsigned, so check the hash, or build it yourself as below.
 
+**Used by:** the release has been downloaded over 1,000 times, and at least ten public projects install it, directly or through setup-rattle ([see them](https://github.com/search?q=%28%22CS21B043%2Frattle-bench%2Freleases%2Fdownload%22+OR+%22CS21B043%2Fsetup-rattle%40%22%29+-user%3ACS21B043&type=code)).
+
 ## Use it in CI
 
 [setup-rattle](https://github.com/CS21B043/setup-rattle) is a GitHub Action that installs this compiler after checking its hash, fetches upstream's sources at the same commit, and caches the standard library's proofs, so a workflow can prove and build Rattle programs with upstream's Bazel rules.
