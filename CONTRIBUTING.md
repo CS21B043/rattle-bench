@@ -7,6 +7,7 @@ Contributions are welcome: results, code and corrections. This is a personal pro
 Rattle's speed varied with the CPU (see the README), so every new machine teaches something.
 
 - **On GitHub's free runners:** fork the repository, open the Actions tab, and run **Benchmark all**. It downloads the compiler, proves and builds the Rattle programs, and runs every language, in about two and a half hours.
+- **Another Rattle compiler:** the same workflow takes a compiler's download link and SHA-256, with the sources it was built from (see the README's *Repeat it*). Say in your report which compiler it was.
 - **On your own x86-64 Linux machine:** see "Repeat it" in the README. Rattle needs x86-64 with AVX2.
 
 Then [open a results issue](../../issues/new?template=results.yml) with a link to the run or the raw `RESULT` lines and the machine's details. A mismatched checksum or compiler hash is as useful as a match.

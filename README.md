@@ -78,6 +78,7 @@ If you bootstrap commit `3237c1496` yourself, `sha256sum rattle/build/rattle` sh
 ## Repeat it
 
 - **Benchmarks:** fork this repository and run **Benchmark all** from the Actions tab. It downloads the compiler from your latest **Build Rattle** run or, in a fork that has none, from this repository's release, checked against its pinned hash. Set its input to `none` to skip Rattle. Locally, `matmul/run.sh` and `levenshtein/run.sh` run the other languages.
+- **Another Rattle compiler,** such as a fork's release: run **Benchmark all** with `compiler_url` (an archive holding a file named `rattle`, or the binary), its `compiler_sha256`, and the sources it was built from, `rattle_source` and `rattle_ref` (a commit or tag). The Rattle programs are then proved and built with that compiler and the Bazel rules from those sources, so they must keep upstream's layout. The run's summary names the compiler and the source commit.
 - **Compiler:** on x86-64 Linux with AVX2, run `scripts/build-rattle.sh`. Without such a machine, run the **Build Rattle** workflow. It chains up to six runs on free runners, each going on from the last, though one was enough. The script pins the upstream commit, runs upstream's own bootstrap steps, and packages the compiler with upstream's license and notice files.
 - **Visuals:** `visuals/` holds the chart above and an animated Levenshtein race. Both are drawn from a run's results, and every caption is computed from the numbers.
 
