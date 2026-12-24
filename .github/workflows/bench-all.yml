@@ -10,6 +10,22 @@ on:
         description: "Run of 'Build Rattle' whose compiler to use (empty: the latest that succeeded; 'none': skip Rattle)"
         required: false
         default: ""
+      compiler_url:
+        description: "Or: download link of another Rattle compiler (a .tar.zst, .tar.xz or .tar.gz holding a file named rattle, or the binary itself)"
+        required: false
+        default: ""
+      compiler_sha256:
+        description: "SHA-256 of that download (required with compiler_url)"
+        required: false
+        default: ""
+      rattle_source:
+        description: "Git repository of the sources that compiler was built from (with compiler_url)"
+        required: false
+        default: "https://github.com/anthropics/rattle"
+      rattle_ref:
+        description: "Commit or tag of those sources (required with compiler_url)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -31,11 +47,47 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ inputs.rattle_build_run }}
+          COMPILER_URL: ${{ inputs.compiler_url }}
+          COMPILER_SHA256: ${{ inputs.compiler_sha256 }}
+          RATTLE_SOURCE: ${{ inputs.rattle_source }}
+          RATTLE_REF: ${{ inputs.rattle_ref }}
         run: |
+          sudo mkdir -p /mnt/rattle-dist /mnt/rattle-out && sudo chown "$USER" /mnt/rattle-dist /mnt/rattle-out
+          if [ -n "$COMPILER_URL" ]; then
+            # Another compiler, such as a fork's release, with the sources it was built from.
+            [[ "$COMPILER_URL" =~ ^https:// ]] || { echo "::error::compiler_url must start with https://"; exit 1; }
+            [[ "$COMPILER_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::compiler_sha256 must be 64 lowercase hex digits"; exit 1; }
+            [[ "$RATTLE_SOURCE" =~ ^https:// ]] || { echo "::error::rattle_source must start with https://"; exit 1; }
+            [[ "$RATTLE_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "::error::rattle_ref is required with compiler_url: the commit or tag the compiler was built from"; exit 1; }
+            name=$(basename "${COMPILER_URL%%\?*}")
+            curl -fsSL --retry 3 -o "/mnt/rattle-dist/$name" "$COMPILER_URL"
+            (cd /mnt/rattle-dist && echo "$COMPILER_SHA256  $name" | sha256sum -c -)
+            mkdir -p /mnt/rattle-dist/unpacked
+            case "$name" in
+              *.tar.zst) tar --zstd -xf "/mnt/rattle-dist/$name" -C /mnt/rattle-dist/unpacked ;;
+              *.tar.xz) tar -xJf "/mnt/rattle-dist/$name" -C /mnt/rattle-dist/unpacked ;;
+              *.tar.gz|*.tgz) tar -xzf "/mnt/rattle-dist/$name" -C /mnt/rattle-dist/unpacked ;;
+              *) install -m 755 "/mnt/rattle-dist/$name" /mnt/rattle-dist/unpacked/rattle ;;
+            esac
+            bin=""
+            while IFS= read -r f; do
+              if file -L "$f" | grep -q 'ELF 64-bit.*executable'; then
+                case "$f" in */bin/rattle) bin=$f; break ;; esac
+                [ -n "$bin" ] || bin=$f
+              fi
+            done < <(find /mnt/rattle-dist/unpacked -name rattle -type f | sort)
+            [ -n "$bin" ] || { echo "::error::no executable named rattle in $name"; exit 1; }
+            chmod +x "$bin"
+            echo "compiler: ${bin#/mnt/rattle-dist/unpacked/} in $name, SHA-256 $(sha256sum "$bin" | cut -d' ' -f1)"
+            echo "RATTLE_BIN=$bin" >> "$GITHUB_ENV"
+            echo "RATTLE_COMMIT=$RATTLE_REF" >> "$GITHUB_ENV"
+            echo "RATTLE_SOURCE=$RATTLE_SOURCE" >> "$GITHUB_ENV"
+            echo "RATTLE_VERSION=rattle from $name, $RATTLE_SOURCE at $RATTLE_REF (proved, -O3)" >> "$GITHUB_ENV"
+            exit 0
+          fi
           if [ -z "$RUN" ]; then
             RUN=$(gh run list -R "$GITHUB_REPOSITORY" --workflow build-rattle.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
           fi
-          sudo mkdir -p /mnt/rattle-dist /mnt/rattle-out && sudo chown "$USER" /mnt/rattle-dist /mnt/rattle-out
           if [ -n "$RUN" ]; then
             gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n rattle-compiler -D /mnt/rattle-dist
             COMPILER_FROM="compiler from run $RUN"
@@ -54,6 +106,7 @@ jobs:
           echo "RATTLE_BIN=$dir/rattle" >> "$GITHUB_ENV"
           commit=$(sed -n 's/^rattle commit: *//p' "$dir/BUILD-INFO.txt")
           echo "RATTLE_COMMIT=$commit" >> "$GITHUB_ENV"
+          echo "RATTLE_SOURCE=https://github.com/anthropics/rattle" >> "$GITHUB_ENV"
           echo "RATTLE_VERSION=rattle ${commit:0:9} (proved, -O3; $COMPILER_FROM)" >> "$GITHUB_ENV"
       - name: Prove and build the Rattle ports
         if: inputs.rattle_build_run != 'none'
@@ -62,8 +115,9 @@ jobs:
           sudo mkswap /mnt/swapfile >/dev/null && sudo swapon /mnt/swapfile
           sudo mkdir -p /mnt/rattle-src && sudo chown "$USER" /mnt/rattle-src
           git -C /mnt/rattle-src init -q
-          git -C /mnt/rattle-src fetch -q --depth 1 https://github.com/anthropics/rattle "$RATTLE_COMMIT"
+          git -C /mnt/rattle-src fetch -q --depth 1 "$RATTLE_SOURCE" "$RATTLE_COMMIT"
           git -C /mnt/rattle-src checkout -q FETCH_HEAD
+          echo "sources: $RATTLE_SOURCE at $RATTLE_COMMIT = $(git -C /mnt/rattle-src rev-parse HEAD)"
           bazel --version
           RATTLE_SRC=/mnt/rattle-src scripts/build-rattle-ports.sh /mnt/rattle-out
           echo "RATTLE_MATMUL=/mnt/rattle-out/rattle-matmul" >> "$GITHUB_ENV"
