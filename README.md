@@ -1,5 +1,7 @@
 # rattle-bench
 
+[![Release downloads](https://img.shields.io/github/downloads/CS21B043/rattle-bench/rattle-3237c1496/total?label=release%20downloads)](https://github.com/CS21B043/rattle-bench/releases/tag/rattle-3237c1496)
+
 Independent, reproducible benchmarks of [Rattle](https://github.com/anthropics/rattle), Anthropic's verified, Rust-like systems language, against C, Rust, Java and Python on classic CS kernels. Every number below comes from one GitHub Actions run that anyone can repeat.
 
 > **Unofficial, personal project.** It is not affiliated with, sponsored by or endorsed by Anthropic. Rattle is a research preview that Anthropic does not maintain; see its README for what it does and does not guarantee.
@@ -69,7 +71,7 @@ f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  rattle
 
 If you bootstrap commit `3237c1496` yourself, `sha256sum rattle/build/rattle` should print that hash. It is unofficial and unsigned, so check the hash, or build it yourself as below.
 
-**Used by:** the release has been downloaded over 1,000 times, and at least ten public projects install it, directly or through setup-rattle ([see them](https://github.com/search?q=%28%22CS21B043%2Frattle-bench%2Freleases%2Fdownload%22+OR+%22CS21B043%2Fsetup-rattle%40%22%29+-user%3ACS21B043&type=code)).
+**Used by:** at least 13 public projects install this compiler, directly or through setup-rattle ([see them](https://github.com/search?q=%28%22CS21B043%2Frattle-bench%2Freleases%2Fdownload%22+OR+%22CS21B043%2Fsetup-rattle%40%22%29+-user%3ACS21B043&type=code)).
 
 ## Use it in CI
 
